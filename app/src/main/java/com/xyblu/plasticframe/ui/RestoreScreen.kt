@@ -75,15 +75,18 @@ fun RestoreScreen(
         saved = withContext(Dispatchers.IO) { Exporter.listSaved(ctx, limit = 30) }
     }
 
-    fun inspect(uri: android.net.Uri, name: String) {
+    fun inspect(uri: android.net.Uri, fallbackName: String) {
         pickedUri = uri
-        pickedName = name
+        pickedName = fallbackName
         preview = null
         report = null
         error = null
         inspecting = true
         scope.launch {
             try {
+                // 系统文件选择器给的 uri 的 lastPathSegment 可能只是个数字 id，优先用真实文件名
+                val real = withContext(Dispatchers.IO) { displayName(ctx, uri) } ?: fallbackName
+                pickedName = real
                 preview = Exporter.inspect(ctx, uri)
             } catch (e: BackupFormat.BadBackupException) {
                 error = e.message ?: "这个备份读不了"
@@ -174,7 +177,7 @@ fun RestoreScreen(
                     lineHeight = 16.sp,
                 )
                 Text(
-                    "本地调试签名和以后云端 GitHub 构建的签名不同，不能覆盖安装，只能卸载重装后用这里的备份还原记录。",
+                    "备份里的签名如果和这里不同，说明它来自另一把签名 key（本地调试版或旧版）：整理记录照样能还原，但两个安装包不能互相覆盖，只能卸载重装后再还原。",
                     fontSize = 11.sp,
                     color = palette.sub,
                     modifier = Modifier.padding(top = 4.dp),
@@ -415,3 +418,8 @@ private fun scopeLabel(scope: String): String = when (scope) {
 
 private fun savedTime(sec: Long): String =
     SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(sec * 1000))
+
+private fun displayName(ctx: android.content.Context, uri: android.net.Uri): String? = runCatching {
+    ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { c -> if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null }
+}.getOrNull()
