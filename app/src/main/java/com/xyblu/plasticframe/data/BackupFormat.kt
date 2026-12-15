@@ -93,9 +93,11 @@ object BackupFormat {
 
     /** 本应用签名证书的 SHA-256（小写十六进制，64 位）；拿不到时返回空串。 */
     fun currentCert(ctx: android.content.Context): String = runCatching {
-        val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-        @Suppress("DEPRECATION")
-        val sigs = info.signatures
+        // targetSdk 33+ 上 getPackageInfo(pkg, 0) 的 signatures 是 null，必须走 GET_SIGNING_CERTIFICATES
+        //（否则真机上永远「读取不到」，导出时 certSha256 也写空）
+        val pm = ctx.packageManager
+        val info = pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+        val sigs = info.signingInfo?.apkContentsSigners
         sigs?.firstOrNull()?.toByteArray()?.let { sha256Hex(it) }
     }.getOrNull() ?: ""
 
