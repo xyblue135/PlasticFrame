@@ -6,6 +6,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Robolectric 跑测试要用的 Android 14 框架 jar：交给 Gradle 统一下载（有缓存和重试），
+// 测试 JVM 走离线模式从 build/robolectric-deps 取——CI 上 Robolectric 自带下载器直连 repo1.maven.org
+// 时好时坏（2026-12-15 v1.0.1 的 CI 就栽在 Failed to fetch maven artifact android-all-instrumented）。
+val robolectricRuntime by configurations.creating
+
+val prepareRobolectricDeps = tasks.register<Copy>("prepareRobolectricDeps") {
+    from(robolectricRuntime)
+    into(layout.buildDirectory.dir("robolectric-deps"))
+}
+
 android {
     namespace = "com.xyblu.plasticframe"
     compileSdk = 36
@@ -67,12 +77,12 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all { t ->
-                // 本地默认走阿里云镜像；GitHub Actions 里用 ROBOLECTRIC_REPO_URL 换成 Maven Central
+                t.dependsOn(prepareRobolectricDeps)
+                t.systemProperty("robolectric.offline", "true")
                 t.systemProperty(
-                    "robolectric.dependency.repo.url",
-                    System.getenv("ROBOLECTRIC_REPO_URL") ?: "https://maven.aliyun.com/repository/public",
+                    "robolectric.dependency.dir",
+                    layout.buildDirectory.dir("robolectric-deps").get().asFile.absolutePath,
                 )
-                t.systemProperty("robolectric.dependency.repo.id", "aliyun")
                 t.maxHeapSize = "2g"
             }
         }
@@ -108,4 +118,6 @@ dependencies {
     testImplementation("androidx.test:core-ktx:1.6.1")
     testImplementation(platform("androidx.compose:compose-bom:2025.06.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+
+    robolectricRuntime("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
 }
