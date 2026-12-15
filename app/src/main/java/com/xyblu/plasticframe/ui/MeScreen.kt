@@ -219,7 +219,7 @@ fun MeScreen(
         Spacer(Modifier.height(22.dp))
         SectionTitle("关于")
         Text(
-            "可塑帧 1.0.0（PlasticFrame）\n" +
+            "可塑帧（PlasticFrame）\n" +
                 "本地优先的相册整理工具：卡片式整理、删除先进回收站、相似图本地分组、备份带 MANIFEST.json 元数据可在重装后还原、滑动灵敏度可调。\n" +
                 "视频压缩还没做；所有分析（相似图、压缩、实况解析）都在手机本地完成；APK 里没有 INTERNET 权限，装完可以自己去设置里核对。",
             fontSize = 11.5.sp,

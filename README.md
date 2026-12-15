@@ -14,7 +14,7 @@
 
 ### 📥 [点击下载最新 APK (Download Latest APK)](../../releases/latest)
 
-> 当前版本：**v1.0.0**（首个公开版本，由 GitHub Actions 自动构建并发布）
+> 当前版本：**v1.0.1**（首个公开版本 v1.0.0 的修复版：导出页「从备份还原整理记录」按钮打不开还原页的 bug，由 GitHub Actions 自动构建并发布）
 
 ---
 
@@ -66,7 +66,7 @@
 ## 开发与发布 (Development)
 
 - **技术栈**：Kotlin + Jetpack Compose，最低支持 Android 11（API 30）。
-- **本地构建**：`./gradlew testDebugUnitTest` 跑 64 个单元测试，`./gradlew assembleRelease` 打 release 包。
+- **本地构建**：`./gradlew testDebugUnitTest` 跑 65 个单元测试（含导航回归），`./gradlew assembleRelease` 打 release 包。
 - **CI/CD**：`.github/workflows/android.yml` —— 推送 `main` 自动跑单元测试；推送 `v*` 标签时自动构建、用仓库 Secrets 里的 release key 签名，并把 APK 挂到 GitHub Release。
 
 ---

@@ -75,16 +75,6 @@ fun RestoreScreen(
         saved = withContext(Dispatchers.IO) { Exporter.listSaved(ctx, limit = 30) }
     }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            pickedUri = uri
-            pickedName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "所选文件"
-            preview = null
-            report = null
-            error = null
-        }
-    }
-
     fun inspect(uri: android.net.Uri, name: String) {
         pickedUri = uri
         pickedName = name
@@ -102,6 +92,14 @@ fun RestoreScreen(
             } finally {
                 inspecting = false
             }
+        }
+    }
+
+    // 文件选择器返回的 uri 要立刻走和列表点击一样的校验流程，否则预览永远不出来、确认按钮一直是灰的
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "所选文件"
+            inspect(uri, name)
         }
     }
 

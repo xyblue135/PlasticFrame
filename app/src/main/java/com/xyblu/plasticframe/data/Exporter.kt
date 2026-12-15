@@ -281,12 +281,13 @@ object Exporter {
      */
     suspend fun inspect(ctx: Context, uri: Uri): RestorePreview = withContext(Dispatchers.IO) {
         val manifest = readManifest(ctx, uri)
-        val zipEntries = countZipEntries(ctx, uri)
         val local = AppState.idsInAlbum(ctx)
         val missing = manifest.entries.count { it.id !in local }
         RestorePreview(
             manifest = manifest,
-            zipEntries = zipEntries,
+            // 不再整包扫描数 zip 条目：1GB+ 的备份顺序读一遍要很久，而条目数以元数据为准即可
+            //（MANIFEST.json 由本应用写在 zip 最前面，readManifest 找到即停）
+            zipEntries = manifest.entries.size,
             missingIds = missing,
             missingPending = manifest.state.pendingDelete.count { it !in local },
             missingDone = manifest.state.doneOrder.count { it !in local },
@@ -320,21 +321,6 @@ object Exporter {
             }
         }
         throw BackupFormat.BadBackupException("压缩包里没有 ${BackupFormat.FILE_NAME}，不是「可塑帧」的备份，或是旧版本导出的老备份")
-    }
-
-    private fun countZipEntries(ctx: Context, uri: Uri): Int {
-        val ins = ctx.contentResolver.openInputStream(uri) ?: return 0
-        return ins.use { input ->
-            val zin = ZipInputStream(input)
-            var n = 0
-            while (true) {
-                val e = zin.nextEntry ?: break
-                if (!e.isDirectory && !e.name.replace('\\', '/').trimStart('/')
-                        .equals(BackupFormat.FILE_NAME, ignoreCase = true)
-                ) n++
-            }
-            n
-        }
     }
 
     /** 把备份里的整理状态合并回 AppState（不碰相册照片，只改应用侧记录与设置）。 */

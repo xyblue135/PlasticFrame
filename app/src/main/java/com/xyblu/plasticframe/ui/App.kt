@@ -248,16 +248,8 @@ private fun AppContent(
                     TodayMemoryScreen(state = state, onBack = { memoryOpen = false })
                 }
             }
-            exportOpen -> {
-                Box(Modifier.navigationBarsPadding()) {
-                    ExportScreen(
-                        state = state,
-                        initialScope = exportScope,
-                        onBack = { exportOpen = false },
-                        onRestore = { restoreOpen = true },
-                    )
-                }
-            }
+            // restoreOpen 必须排在 exportOpen 前面：从导出页点「从备份还原整理记录」时 exportOpen 仍是 true，
+            // 若导出分支先命中，还原页永远打不开；还原页返回（restoreOpen=false）后自然回到导出页。
             restoreOpen -> {
                 Box(Modifier.navigationBarsPadding()) {
                     RestoreScreen(
@@ -267,6 +259,16 @@ private fun AppContent(
                             toast = msg
                             scope.launch { state.refresh() }
                         },
+                    )
+                }
+            }
+            exportOpen -> {
+                Box(Modifier.navigationBarsPadding()) {
+                    ExportScreen(
+                        state = state,
+                        initialScope = exportScope,
+                        onBack = { exportOpen = false },
+                        onRestore = { restoreOpen = true },
                     )
                 }
             }
