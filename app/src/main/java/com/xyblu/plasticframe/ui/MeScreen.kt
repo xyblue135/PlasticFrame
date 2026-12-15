@@ -96,7 +96,7 @@ fun MeScreen(
         Spacer(Modifier.height(8.dp))
         RowItem(
             "导出备份",
-            "全部或已完成的照片打包成 zip，存到 Download/可塑帧",
+            "全部或已完成的照片打包成 zip，也可只导出整理记录（不含照片）",
             onClick = onExport,
         )
         if (onRestore != null) {

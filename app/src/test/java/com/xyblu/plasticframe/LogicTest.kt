@@ -10,6 +10,8 @@ import com.xyblu.plasticframe.data.Exporter
 import com.xyblu.plasticframe.data.Fmt
 import com.xyblu.plasticframe.data.Memories
 import com.xyblu.plasticframe.data.MotionXmp
+import com.xyblu.plasticframe.data.LocalMedia
+import com.xyblu.plasticframe.data.RestoreResolve
 import com.xyblu.plasticframe.data.RoamOrder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -607,5 +609,108 @@ class LogicTest {
         assertEquals(listOf(6L, 9L), h.seen.takeLast(2))
         assertEquals(1, r.pendingDropped)
         assertEquals(1, r.doneDropped)
+    }
+
+    // ---------- 仅元数据导出 + 换位置重新关联 ----------
+
+    @Test
+    fun metadataOnlyManifestRoundTripsAndDefaultsForOldBackups() {
+        val m = sampleManifest().copy(
+            photosIncluded = false,
+            entries = listOf(
+                BackupFormat.Entry("", 7, "IMG_7.jpg", false, 1765000000000L, "相机", 1234L, 0, "done"),
+                BackupFormat.Entry("", 8, "VID_8.mp4", true, 1765000001000L, "屏幕录制", 5678L, 42000, "pending_delete"),
+            ),
+        )
+        val text = BackupFormat.encode(m)
+        assertTrue(text.contains("\"photosIncluded\": false"))
+        assertTrue(text.contains("\"status\": \"done\""))
+        val back = BackupFormat.decode(text)
+        assertEquals(false, back.photosIncluded)
+        assertEquals(2, back.entries.size)
+        assertEquals("", back.entries[0].file)
+        assertEquals("IMG_7.jpg", back.entries[0].name)
+        assertEquals("done", back.entries[0].status)
+        assertEquals("pending_delete", back.entries[1].status)
+
+        // 老备份没有 photosIncluded 字段，按 true（含照片）处理
+        val old = BackupFormat.decode("""{"format":"plasticframe-backup","formatVersion":1,"entries":[]}""")
+        assertTrue(old.photosIncluded)
+        // 仅元数据条目 file 为空也要能读
+        val meta = BackupFormat.decode(
+            """{"format":"plasticframe-backup","formatVersion":1,"photosIncluded":false,"entries":[{"file":"","id":3,"name":"a.jpg","dateMs":10,"sizeBytes":20}]}""",
+        )
+        assertEquals(1, meta.entries.size)
+        assertEquals("", meta.entries[0].file)
+        assertEquals("a.jpg", meta.entries[0].name)
+    }
+
+    private fun entry(id: Long, name: String, date: Long, size: Long, status: String = "") =
+        BackupFormat.Entry("", id, name, false, date, "相机", size, 0, status)
+
+    @Test
+    fun resolveKeepsSameIdAndRematchesMovedOrCopiedPhotos() {
+        val manifest = sampleManifest().copy(
+            photosIncluded = false,
+            entries = listOf(
+                entry(10, "a.jpg", 1000, 500),
+                entry(20, "b.jpg", 2000, 600),
+                entry(30, "c.jpg", 3000, 700),
+                entry(40, "d.jpg", 4000, 800),
+            ),
+            state = BackupFormat.State(
+                pendingDelete = listOf(10L, 20L),
+                doneOrder = listOf(30L, 40L),
+                seen = listOf(10L, 20L, 30L, 40L, 99L),
+            ),
+        )
+        val local = listOf(
+            LocalMedia(10, "a.jpg", 1000, 500), // 同一张（即使换了相册目录，ID 没变）
+            LocalMedia(500, "b.jpg", 9999, 1), // 同名干扰项
+            LocalMedia(200, "b.jpg", 2000, 600), // 换了位置/重新入库，ID 变了
+            LocalMedia(400, "d.jpg", 4000, 999), // 文件名+拍摄时间对上，大小略有差异
+            // c.jpg 不在本机
+        )
+        val r = RestoreResolve.resolve(manifest, local)
+        assertEquals(3, r.matched)
+        assertEquals(2, r.rematched)
+        assertEquals(1, r.missing)
+        assertEquals(listOf(10L, 200L), r.manifest.state.pendingDelete)
+        assertEquals(listOf(400L), r.manifest.state.doneOrder)
+        assertEquals(listOf(10L, 200L, 400L), r.manifest.state.seen)
+    }
+
+    @Test
+    fun resolveSameIdWinsEvenIfNameChangedAndUnrelatedSameNameIsIgnored() {
+        val manifest = sampleManifest().copy(
+            entries = listOf(
+                entry(1, "old_name.jpg", 1000, 500),
+                entry(2, "same.jpg", 1000, 500),
+                entry(3, "same.jpg", 5000, 900), // 只是同名，时间大小都对不上
+            ),
+            state = BackupFormat.State(pendingDelete = listOf(1L, 2L, 3L)),
+        )
+        val local = listOf(
+            LocalMedia(1, "renamed.jpg", 1000, 500), // 同一 ID，文件被改名
+            LocalMedia(2, "same.jpg", 1000, 500),
+            LocalMedia(7, "same.jpg", 7777, 777), // 同名但无关
+        )
+        val r = RestoreResolve.resolve(manifest, local)
+        assertEquals(listOf(1L, 2L), r.manifest.state.pendingDelete)
+        assertEquals(2, r.matched)
+        assertEquals(1, r.missing)
+    }
+
+    @Test
+    fun resolveWithoutEntriesFallsBackToSameIds() {
+        val manifest = sampleManifest().copy(
+            entries = emptyList(),
+            state = BackupFormat.State(pendingDelete = listOf(5L, 6L), seen = listOf(5L, 6L, 7L)),
+        )
+        val r = RestoreResolve.resolve(manifest, listOf(LocalMedia(5, "x.jpg", 1, 1), LocalMedia(6, "y.jpg", 2, 2)))
+        assertEquals(0, r.matched)
+        assertEquals(0, r.missing)
+        assertEquals(listOf(5L, 6L), r.manifest.state.pendingDelete)
+        assertEquals(listOf(5L, 6L), r.manifest.state.seen)
     }
 }

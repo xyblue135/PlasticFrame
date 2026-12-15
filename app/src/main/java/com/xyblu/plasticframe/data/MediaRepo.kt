@@ -25,6 +25,7 @@ class MediaRepo(private val ctx: Context) {
             MediaStore.Images.Media.BUCKET_ID,
             MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.DISPLAY_NAME,
         )
         val res = ArrayList<Shot>(1024)
         ctx.contentResolver.query(base, proj, null, null, null)?.use { c ->
@@ -35,6 +36,7 @@ class MediaRepo(private val ctx: Context) {
                 val bucketId = c.getLong(3)
                 val bucket = c.getString(4) ?: "相机"
                 val size = c.getLong(5)
+                val name = c.getString(6) ?: ""
                 res += Shot(
                     id = id,
                     uri = ContentUris.withAppendedId(base, id),
@@ -44,6 +46,7 @@ class MediaRepo(private val ctx: Context) {
                     bucketName = bucket,
                     durationMs = 0L,
                     sizeBytes = max(0L, size),
+                    name = name,
                 )
             }
         }
@@ -59,6 +62,7 @@ class MediaRepo(private val ctx: Context) {
             MediaStore.Video.Media.BUCKET_ID,
             MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Video.Media.SIZE,
+            MediaStore.Video.Media.DISPLAY_NAME,
             MediaStore.Video.Media.DURATION,
         )
         val res = ArrayList<Shot>(256)
@@ -70,7 +74,8 @@ class MediaRepo(private val ctx: Context) {
                 val bucketId = c.getLong(3)
                 val bucket = c.getString(4) ?: "视频"
                 val size = c.getLong(5)
-                val dur = c.getLong(6)
+                val name = c.getString(6) ?: ""
+                val dur = c.getLong(7)
                 res += Shot(
                     id = id,
                     uri = ContentUris.withAppendedId(base, id),
@@ -80,6 +85,7 @@ class MediaRepo(private val ctx: Context) {
                     bucketName = bucket,
                     durationMs = max(0L, dur),
                     sizeBytes = max(0L, size),
+                    name = name,
                 )
             }
         }

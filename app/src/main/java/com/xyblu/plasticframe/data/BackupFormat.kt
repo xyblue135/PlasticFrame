@@ -73,6 +73,7 @@ object BackupFormat {
     )
 
     data class Entry(
+        /** zip 里的相对路径（photos/xxx）。「只导出整理记录」的包里没有照片，这里为空串。 */
         val file: String,
         val id: Long,
         val name: String,
@@ -81,6 +82,8 @@ object BackupFormat {
         val bucket: String,
         val sizeBytes: Long,
         val durationMs: Long,
+        /** 导出时的整理状态（给人看的冗余字段）：untouched / seen / done / pending_delete。 */
+        val status: String = "",
     )
 
     data class Manifest(
@@ -89,6 +92,8 @@ object BackupFormat {
         val origin: Origin = Origin(),
         val state: State = State(),
         val entries: List<Entry> = emptyList(),
+        /** false = 只导出整理记录（元数据），zip 里没有照片；老备份没有这个字段，按 true 处理。 */
+        val photosIncluded: Boolean = true,
     )
 
     /** 本应用签名证书的 SHA-256（小写十六进制，64 位）；拿不到时返回空串。 */
@@ -128,6 +133,7 @@ object BackupFormat {
             "versionCode" to m.origin.versionCode,
             "certSha256" to m.origin.certSha256,
             "scope" to m.origin.scope,
+            "photosIncluded" to m.photosIncluded,
             "state" to linkedMapOf(
                 "pendingDelete" to m.state.pendingDelete,
                 "doneOrder" to m.state.doneOrder,
@@ -157,6 +163,7 @@ object BackupFormat {
                     "bucket" to e.bucket,
                     "sizeBytes" to e.sizeBytes,
                     "durationMs" to e.durationMs,
+                    "status" to e.status,
                 )
             },
         )
@@ -308,6 +315,7 @@ object BackupFormat {
                     bucket = e.str("bucket") ?: "",
                     sizeBytes = e.long("sizeBytes") ?: 0L,
                     durationMs = e.long("durationMs") ?: 0L,
+                    status = e.str("status") ?: "",
                 )
             }
         }
@@ -317,6 +325,7 @@ object BackupFormat {
             origin = origin,
             state = state,
             entries = entries,
+            photosIncluded = fields.bool("photosIncluded") ?: true,
         )
     }
 

@@ -14,7 +14,9 @@
 
 ### 📥 [点击下载最新 APK (Download Latest APK)](../../releases/latest)
 
-> 当前版本：**v1.0.3**（修复：导出页「从备份还原整理记录」按钮打不开还原页、选完 zip 不自动校验、大备份预览太慢、真机上签名指纹读取不到、预览里文件名显示成数字）
+> 当前版本：**v1.1.0**（新增：只导出整理记录（仅元数据，不含照片）；换图册位置 / 相册编号变化时按「文件名 + 拍摄时间 + 大小」重新接回整理记录；新增同 UI 的 Windows 电脑版 `desktop/`）
+>
+> Windows 电脑版本机已打包：安装包 `PlasticFrame-1.1.0.exe` / `PlasticFrame-1.1.0.msi`；免安装便携包 `PlasticFrame-1.1.0-windows-x64.zip`（解压运行 `PlasticFrame.exe`）
 
 ---
 
@@ -48,6 +50,8 @@
 - **相似图分组**：本地感知哈希分组，把连拍和相似照片放在一起，批量决定去留
 - **图片压缩**：可选最长边 2560 / 1920 / 1280，压缩副本另存，不覆盖原图
 - **备份导出与还原**：把全部或已完成的照片原样打包成 zip，包内附带 `MANIFEST.json` 元数据；重装或换签名后可从备份还原整理记录
+- **只导出整理记录**：可选择「只导出整理记录（仅元数据，不含照片）」——zip 里只有一份 `MANIFEST.json`，逐张记下文件名、拍摄时间、大小和整理状态（待删除 / 已完成 / 已看 / 未整理），体积极小，方便知道哪些照片整理过、哪些没有
+- **换位置自动接回**：备份里记了每张照片的文件名、拍摄时间和大小；换了图册文件夹、整盘搬家或相册编号变了，还原时会按这些信息重新对上照片，把记录接回去（电脑版扫描时也会按文件名 + 大小沿用旧编号）
 - **实况照片**：解析 Motion Photo 里内嵌的视频，点一下即可播放，原文件不改动
 - **今日回忆**：按「N 年前的今天」分组浏览，三列网格
 - **外观**：浅色 / 深色 / 跟随系统，5 种强调色
@@ -65,8 +69,11 @@
 
 ## 开发与发布 (Development)
 
-- **技术栈**：Kotlin + Jetpack Compose，最低支持 Android 11（API 30）。
-- **本地构建**：`./gradlew testDebugUnitTest` 跑 65 个单元测试（含导航回归），`./gradlew assembleRelease` 打 release 包。
+- **技术栈**：Android 端 Kotlin + Jetpack Compose（最低支持 Android 11 / API 30）；Windows 电脑端 Kotlin + Compose Multiplatform（JDK 17），与手机端同一套 UI 与备份格式（zip 互通）。
+- **本地构建（Android）**：`./gradlew :app:testDebugUnitTest` 跑 69 个单元测试（含导航回归），`./gradlew :app:assembleRelease` 打 release 包。
+- **本地构建（Windows 电脑版）**：`./gradlew :desktop:run` 直接运行；`./gradlew :desktop:test` 跑桌面端测试（扫描/换目录沿用编号、仅元数据导出与还原、UI 冒烟）；`./gradlew :desktop:createDistributable` 生成免安装程序目录（`desktop/build/compose/binaries/main/app/PlasticFrame/PlasticFrame.exe`）；`./gradlew :desktop:packageMsi` / `packageExe` 生成安装包（需要 WiX 3.11）。
+  - 电脑版数据目录：`%APPDATA%\PlasticFrame`（整理记录、`media_index.tsv` 索引）；备份文件默认存到 `下载/可塑帧`，压缩副本存到 `图片/可塑帧`。
+  - 电脑版首次启动会让你选一个照片文件夹（默认推荐系统「图片」），之后可在「我的 → 照片文件夹」里换目录；换目录后记录按文件名 + 大小自动接回。
 - **CI/CD**：`.github/workflows/android.yml` —— 推送 `main` 自动跑单元测试；推送 `v*` 标签时自动构建、用仓库 Secrets 里的 release key 签名，并把 APK 挂到 GitHub Release。
 
 ---

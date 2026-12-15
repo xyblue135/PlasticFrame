@@ -60,6 +60,7 @@ fun ExportScreen(
     val scope = rememberCoroutineScope()
 
     var pick by remember { mutableStateOf(initialScope) }
+    var includePhotos by remember { mutableStateOf(true) }
     val all = state.shots
     val seenStamp = state.seen.stamp
     val delStamp = state.pendingDelete.stamp
@@ -69,6 +70,7 @@ fun ExportScreen(
     var running by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf<Exporter.Progress?>(null) }
     var result by remember { mutableStateOf<Exporter.Result?>(null) }
+    var resultMetaOnly by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf<List<Exporter.Saved>>(emptyList()) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -85,13 +87,15 @@ fun ExportScreen(
     fun startExport() {
         if (running || chosen.isEmpty()) return
         val list = chosen
+        val withPhotos = includePhotos
         running = true
         error = null
         result = null
+        resultMetaOnly = !withPhotos
         progress = Exporter.Progress(0, list.size, 0L, "")
         job = scope.launch {
             try {
-                val r = Exporter.exportToDownloads(ctx, state, pick, list) { p -> progress = p }
+                val r = Exporter.exportToDownloads(ctx, state, pick, list, includePhotos = withPhotos) { p -> progress = p }
                 result = r
             } catch (c: CancellationException) {
                 error = "已取消，半截文件已经清掉"
@@ -158,10 +162,34 @@ fun ExportScreen(
                 enabled = !running,
             ) { pick = ExportScope.DONE }
 
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "导出内容",
+                fontSize = 12.sp,
+                color = palette.accent,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            ScopeOption(
+                title = "完整备份（含照片）",
+                sub = "把所选 ${chosen.size} 项照片原样打包进 zip，大小约 ${Fmt.bytes(chosen.sumOf { it.sizeBytes })}",
+                selected = includePhotos,
+                enabled = !running,
+            ) { includePhotos = true }
+            Spacer(Modifier.height(8.dp))
+            ScopeOption(
+                title = "只导出整理记录（仅元数据，不含照片）",
+                sub = "只有一份 ${Exporter.MANIFEST_NAME}，体积极小；逐张记下文件名、拍摄时间、大小和整理状态（已看 / 已完成 / 待删除 / 未整理），方便知道哪些整理过、哪些没有，也能在重装后还原记录",
+                selected = !includePhotos,
+                enabled = !running,
+            ) { includePhotos = false }
+
             Spacer(Modifier.height(12.dp))
             Text(
-                "保存位置：内部存储 / Download / ${Exporter.FOLDER} / 。只读取原文件，不会移动或改动相册里的照片；实况照片按原始文件整份打包，内嵌视频不会丢。" +
-                    "zip 里另有 ${Exporter.MANIFEST_NAME}（照片放在 photos/ 目录）：本应用用它记录版本、签名指纹与整理状态，换签名重装后靠「从备份还原」读回；别的软件不读它也不影响照片。",
+                "保存位置：内部存储 / Download / ${Exporter.FOLDER} / 。" +
+                    (if (includePhotos) "只读取原文件，不会移动或改动相册里的照片；实况照片按原始文件整份打包，内嵌视频不会丢。"
+                    else "只导出整理记录：不读取照片字节，不含照片文件；需要照片时请选上面的「完整备份」。") +
+                    "zip 里都有 ${Exporter.MANIFEST_NAME}：本应用用它记录版本、签名指纹与整理状态，换签名重装后靠「从备份还原」读回；别的软件不读它也不影响照片。",
                 fontSize = 11.5.sp,
                 color = palette.sub,
                 lineHeight = 18.sp,
@@ -175,27 +203,30 @@ fun ExportScreen(
             val p = progress
             if (running && p != null) {
                 Text(
-                    "正在打包 ${p.done} / ${p.total} · 已写入 ${Fmt.bytes(p.bytes)}",
+                    if (!includePhotos) "正在写入整理记录…"
+                    else "正在打包 ${p.done} / ${p.total} · 已写入 ${Fmt.bytes(p.bytes)}",
                     fontSize = 12.sp,
                     color = palette.text,
                 )
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { if (p.total <= 0) 0f else p.done.toFloat() / p.total },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = palette.accent,
-                    trackColor = palette.line,
-                )
-                if (p.current.isNotEmpty()) {
-                    Text(
-                        p.current,
-                        fontSize = 11.sp,
-                        color = palette.sub,
-                        modifier = Modifier.padding(top = 6.dp),
+                if (includePhotos) {
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { if (p.total <= 0) 0f else p.done.toFloat() / p.total },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp)),
+                        color = palette.accent,
+                        trackColor = palette.line,
                     )
+                    if (p.current.isNotEmpty()) {
+                        Text(
+                            p.current,
+                            fontSize = 11.sp,
+                            color = palette.sub,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
             }
@@ -219,7 +250,10 @@ fun ExportScreen(
                         color = palette.sub,
                     )
                     Text(
-                        "内含 ${Exporter.MANIFEST_NAME} 元数据文件：记录了应用版本、签名指纹与整理记录，重装后可「从备份还原」。",
+                        if (resultMetaOnly)
+                            "只含 ${Exporter.MANIFEST_NAME}（仅整理记录，不含照片）：记下每张照片的文件名、拍摄时间、大小和整理状态，重装后可「从备份还原」。"
+                        else
+                            "内含 ${Exporter.MANIFEST_NAME} 元数据文件：记录了应用版本、签名指纹与整理记录，重装后可「从备份还原」。",
                         fontSize = 11.sp,
                         color = palette.sub,
                         modifier = Modifier.padding(top = 2.dp),
@@ -277,6 +311,7 @@ fun ExportScreen(
         ) {
             Text(
                 if (chosen.isEmpty()) "没有可导出的照片"
+                else if (!includePhotos) "将导出 ${chosen.size} 项整理记录（仅元数据，不含照片）"
                 else "将导出 ${chosen.size} 项 · ${Fmt.bytes(chosen.sumOf { it.sizeBytes })}",
                 fontSize = 12.sp,
                 color = palette.sub,
@@ -286,7 +321,7 @@ fun ExportScreen(
                 SecondaryButton("取消") { job?.cancel() }
             }
             PrimaryButton(
-                if (running) "打包中" else if (result != null) "再导出一次" else "开始打包",
+                if (running) (if (includePhotos) "打包中" else "写入中") else if (result != null) "再导出一次" else "开始导出",
                 enabled = !running && chosen.isNotEmpty(),
             ) { startExport() }
         }

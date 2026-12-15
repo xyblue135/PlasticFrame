@@ -257,8 +257,9 @@ fun RestoreScreen(
                         InfoLine("导出时间", if (m.origin.exportedAt > 0) savedTime(m.origin.exportedAt / 1000) else "未知")
                         InfoLine("来源版本", "${m.origin.appVersion.ifEmpty { "?" }}（v${m.origin.versionCode}） · 范围 ${scopeLabel(m.origin.scope)} · 格式 v${m.formatVersion}")
                         InfoLine(
-                            "包内照片",
-                            "${m.entries.size} 项" + if (p.zipEntries != m.entries.size) "（zip 里共 ${p.zipEntries} 个文件）" else "",
+                            "导出内容",
+                            if (p.metadataOnly) "仅整理记录（不含照片，${m.entries.size} 条照片记录）"
+                            else "${m.entries.size} 项照片" + if (p.zipEntries != m.entries.size) "（zip 里共 ${p.zipEntries} 个文件）" else "",
                         )
                         InfoLine(
                             "签名",
@@ -266,10 +267,15 @@ fun RestoreScreen(
                             else "与本机不同（${m.origin.certSha256.take(16).ifEmpty { "未记录" }}…）——可还原记录，但不能覆盖安装",
                         )
                         InfoLine("整理记录", "待删除 ${m.state.pendingDelete.size} · 已完成 ${m.state.doneOrder.size} · 已看 ${m.state.seen.size} · 收藏 ${m.state.stats.likedTotal}")
+                        InfoLine(
+                            "本机匹配",
+                            "${p.matched} / ${m.entries.size} 项" +
+                                if (p.rematched > 0) "（其中 ${p.rematched} 项相册编号变了，按文件名+时间+大小重新对上）" else "",
+                        )
                         if (p.missingIds > 0) {
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "有 ${p.missingIds} 项照片不在当前相册里（卸载重装后 MediaStore 编号会变），关联的待删除/完成记录会被跳过。",
+                                "有 ${p.missingIds} 项照片在本机相册里找不到对应文件（可能已删除、改名或换了设备），关联的待删除/完成记录会跳过，不会误删别的照片。",
                                 fontSize = 11.sp,
                                 color = palette.warn,
                                 lineHeight = 16.sp,
@@ -330,9 +336,10 @@ fun RestoreScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                "说明：待删除 / 完成顺序 / 已看这些记录是按相册里的照片编号（MediaStore ID）记的，备份里的 MANIFEST.json 原样保存了它们。" +
-                    "同一台设备上读写出的编号一致，可完整恢复；换设备或清空相册后编号会重新分配，能匹配上的才生效，对不上的自动跳过，不会误删任何照片。" +
-                    "照片本身原样躺在 zip 里，需要的话直接用系统相册/文件管理器解压即可。",
+                "说明：整理记录靠「照片编号（MediaStore ID）」关联，MANIFEST.json 里还逐张记了文件名、拍摄时间、大小。" +
+                    "同一台设备上编号不变就直接对上；照片被移到别的相册目录、换了设备或重新入库导致编号变了，会按文件名+拍摄时间+大小重新匹配。" +
+                    "对不上的自动跳过，不会误删任何照片。备份可以是完整包，也可以只有 MANIFEST.json（仅整理记录，不含照片）；" +
+                    "完整包里的照片原样躺在 zip 里，需要的话直接用系统相册/文件管理器解压即可。",
                 fontSize = 11.sp,
                 color = palette.sub,
                 lineHeight = 17.sp,

@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "PlasticFrame"
 include(":app")
+include(":desktop")

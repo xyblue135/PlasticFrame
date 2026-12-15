@@ -31,15 +31,22 @@ enum class ExportScope { ALL, DONE }
  * 导出：把一批照片 / 视频原样打成一个 zip，写到 内部存储/Download/可塑帧/。
  * 只读原文件，不移动、不修改相册里的内容；实况照片按原始 JPEG 整份打包，内嵌视频不丢。
  * zip 根目录另带一个 MANIFEST.json（见 [BackupFormat]）：记录应用版本、签名证书指纹、
- * 导出范围、每张照片在包里的位置，以及待删除 / 完成顺序 / 已看 / 统计 / 设置这些
- * 应用侧整理状态，方便换签名（卸载重装）后靠它把记录读回来。
+ * 导出范围、每张照片在包里的位置和导出时的整理状态，以及待删除 / 完成顺序 / 已看 / 统计 / 设置
+ * 这些应用侧整理状态，方便换签名（卸载重装）后靠它把记录读回来。
+ *
+ * 也可以只导出元数据（[includePhotos] = false）：zip 里只有 MANIFEST.json，不含照片字节，
+ * 体积很小；用来备份/查看「哪些照片整理过、哪些还没有」，还原时同样能把记录读回来。
  *
  * 还原：读回同样的 zip，把应用侧状态以「合并」方式写回 AppState，绝不覆盖相册里的照片。
+ * 备份里的 ID 先按 MediaStore ID 匹配，对不上时按 entries 里的 文件名+拍摄时间+大小 重新匹配
+ * （见 [RestoreResolve]），所以照片换了相册目录或换了设备也有机会接回记录。
  */
 object Exporter {
 
     const val FOLDER = "可塑帧"
     const val RELATIVE_DIR = "Download/可塑帧"
+    const val NAME_PREFIX = "可塑帧备份-"
+    const val META_PREFIX = "可塑帧元数据-"
     private const val BUF = 64 * 1024
     /** 包里的元数据文件名（小写开头，按规范突出）。读的时候大小写不敏感。 */
     const val MANIFEST_NAME = BackupFormat.FILE_NAME
@@ -65,7 +72,13 @@ object Exporter {
         val missingPending: Int,
         val missingDone: Int,
         val sameCert: Boolean,
-    )
+        /** entries 里能在本机相册找到对应照片的条数。 */
+        val matched: Int = 0,
+        /** 其中相册编号变了、靠 文件名+拍摄时间+大小 重新对上的条数。 */
+        val rematched: Int = 0,
+    ) {
+        val metadataOnly: Boolean get() = !manifest.photosIncluded
+    }
 
     data class RestoreReport(
         val mode: String,
@@ -153,14 +166,27 @@ object Exporter {
         }
     }
 
-    /** 把导出范围、来源信息、状态快照和条目表组装成元数据文本。 */
+    /** 导出时这张照片在整理流程里的状态（给 entries.status 用，纯展示）。 */
+    fun entryStatus(id: Long, state: BackupFormat.State): String = when {
+        id in state.pendingDelete -> "pending_delete"
+        id in state.doneOrder -> "done"
+        id in state.seen -> "seen"
+        else -> "untouched"
+    }
+
+    /**
+     * 把导出范围、来源信息、状态快照和条目表组装成元数据文本。
+     * [photosIncluded] = false 时 entries 只记录关联信息（不带包内路径）。
+     */
     fun buildManifest(
         ctx: Context,
         state: AppState,
         scope: ExportScope,
         exportedAt: Long,
         entryPairs: List<Pair<Shot, String>>,
+        photosIncluded: Boolean = true,
     ): String {
+        val snap = state.snapshot()
         val m = BackupFormat.Manifest(
             format = BackupFormat.FORMAT,
             formatVersion = BackupFormat.FORMAT_VERSION,
@@ -171,22 +197,27 @@ object Exporter {
                 scope = scope.name,
                 exportedAt = exportedAt,
             ),
-            state = state.snapshot(),
+            state = snap,
             entries = entryPairs.map { (s, file) ->
                 BackupFormat.Entry(
-                    file = file,
+                    file = if (photosIncluded) file else "",
                     id = s.id,
-                    name = file.substringAfterLast('/'),
+                    name = s.name.ifBlank { file.substringAfterLast('/') }.ifBlank { fallbackName(s) },
                     isVideo = s.isVideo,
                     dateMs = s.dateMs,
                     bucket = s.bucketName,
                     sizeBytes = s.sizeBytes,
                     durationMs = s.durationMs,
+                    status = entryStatus(s.id, snap),
                 )
             },
+            photosIncluded = photosIncluded,
         )
         return BackupFormat.encode(m)
     }
+
+    private fun fallbackName(s: Shot): String =
+        if (s.isVideo) "video_${s.id}.mp4" else "photo_${s.id}.jpg"
 
     private fun appVersion(ctx: Context): String = runCatching {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
@@ -198,18 +229,22 @@ object Exporter {
         info.versionCode
     }.getOrNull() ?: 0
 
-    /** 打包并写入系统「下载」目录；中途取消或失败会把半截文件删掉，不留垃圾。 */
+    /**
+     * 打包并写入系统「下载」目录；中途取消或失败会把半截文件删掉，不留垃圾。
+     * [includePhotos] = false 时只写 MANIFEST.json（只导出整理记录，不读取照片字节）。
+     */
     suspend fun exportToDownloads(
         ctx: Context,
         state: AppState,
         scope: ExportScope,
         shots: List<Shot>,
+        includePhotos: Boolean = true,
         onProgress: (Progress) -> Unit = {},
     ): Result = withContext(Dispatchers.IO) {
         if (shots.isEmpty()) throw IllegalArgumentException("没有可导出的照片")
         val resolver = ctx.contentResolver
         val now = System.currentTimeMillis()
-        val name = backupName(now)
+        val name = if (includePhotos) backupName(now) else metaName(now)
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
@@ -219,6 +254,23 @@ object Exporter {
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("无法在 Download 目录里创建文件")
         try {
+            if (!includePhotos) {
+                // 只写元数据：不碰照片字节，千张相册也是瞬间完成
+                val meta = MetaFile(
+                    MANIFEST_NAME,
+                    buildManifest(ctx, state, scope, now, shots.map { it to "" }, photosIncluded = false),
+                )
+                onProgress(Progress(0, shots.size, 0L, "整理记录"))
+                val bytes = resolver.openOutputStream(uri)?.use { out ->
+                    zip(out, emptyList(), meta)
+                } ?: throw IllegalStateException("无法写入导出文件")
+                onProgress(Progress(shots.size, shots.size, bytes, MANIFEST_NAME))
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                val size = querySize(resolver, uri)
+                return@withContext Result(uri, name, shots.size, if (size > 0) size else bytes)
+            }
             val origNames = shots.map { resolveName(resolver, it) }
             val files = planEntryNames(shots, origNames)
             val meta = MetaFile(MANIFEST_NAME, buildManifest(ctx, state, scope, now, shots.zip(files)))
@@ -241,9 +293,12 @@ object Exporter {
     }
 
     fun backupName(now: Long = System.currentTimeMillis()): String =
-        "可塑帧备份-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(Date(now)) + ".zip"
+        NAME_PREFIX + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(Date(now)) + ".zip"
 
-    /** 这个目录里已经导出过的备份，最新的在前。 */
+    fun metaName(now: Long = System.currentTimeMillis()): String =
+        META_PREFIX + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(Date(now)) + ".zip"
+
+    /** 这个目录里已经导出过的备份（完整备份和只含整理记录的都在内），最新的在前。 */
     fun listSaved(ctx: Context, limit: Int = 20): List<Saved> = runCatching {
         val resolver = ctx.contentResolver
         val base = MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -257,8 +312,8 @@ object Exporter {
         resolver.query(
             base,
             cols,
-            "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?",
-            arrayOf("$RELATIVE_DIR/%", "可塑帧备份-%"),
+            "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND (${MediaStore.Downloads.DISPLAY_NAME} LIKE ? OR ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?)",
+            arrayOf("$RELATIVE_DIR/%", "$NAME_PREFIX%", "$META_PREFIX%"),
             "${MediaStore.Downloads.DATE_ADDED} DESC",
         )?.use { c ->
             while (c.moveToNext() && out.size < limit) {
@@ -275,23 +330,30 @@ object Exporter {
 
     // ---------- 还原：读 ----------
 
+    private fun localMedia(ctx: Context): List<LocalMedia> =
+        MediaRepo(ctx).load().map { LocalMedia(it.id, it.name, it.dateMs, it.sizeBytes) }
+
     /**
-     * 只读备份里除了照片以外的内容：校验元数据、统计条目。
+     * 只读备份里除了照片以外的内容：校验元数据、统计条目、把备份 ID 对到本机照片上。
      * 没有 MANIFEST.json 的老备份（1.3.0 及以前导出的）给出明确提示。
      */
     suspend fun inspect(ctx: Context, uri: Uri): RestorePreview = withContext(Dispatchers.IO) {
         val manifest = readManifest(ctx, uri)
-        val local = AppState.idsInAlbum(ctx)
-        val missing = manifest.entries.count { it.id !in local }
+        val local = localMedia(ctx)
+        val resolved = RestoreResolve.resolve(manifest, local)
+        val m = resolved.manifest
+        val localIds = local.map { it.id }.toHashSet()
         RestorePreview(
-            manifest = manifest,
+            manifest = m,
             // 不再整包扫描数 zip 条目：1GB+ 的备份顺序读一遍要很久，而条目数以元数据为准即可
             //（MANIFEST.json 由本应用写在 zip 最前面，readManifest 找到即停）
-            zipEntries = manifest.entries.size,
-            missingIds = missing,
-            missingPending = manifest.state.pendingDelete.count { it !in local },
-            missingDone = manifest.state.doneOrder.count { it !in local },
+            zipEntries = if (m.photosIncluded) m.entries.size else 0,
+            missingIds = resolved.missing,
+            missingPending = m.state.pendingDelete.count { it !in localIds },
+            missingDone = m.state.doneOrder.count { it !in localIds },
             sameCert = BackupFormat.currentCert(ctx).equals(manifest.origin.certSha256, ignoreCase = true),
+            matched = resolved.matched,
+            rematched = resolved.rematched,
         )
     }
 
@@ -327,11 +389,13 @@ object Exporter {
     suspend fun restoreState(ctx: Context, state: AppState, uri: Uri, mode: RestoreMode): RestoreReport =
         withContext(Dispatchers.IO) {
             val manifest = readManifest(ctx, uri)
-            val local = AppState.idsInAlbum(ctx)
-            val report = state.applyRestore(manifest, mode) { it in local }
+            val local = localMedia(ctx)
+            val resolved = RestoreResolve.resolve(manifest, local)
+            val localIds = local.map { it.id }.toHashSet()
+            val report = state.applyRestore(resolved.manifest, mode) { it in localIds }
             state.rebuild()
             state.flushAll()
-            report
+            report.copy(entries = manifest.entries.size, missingIds = resolved.missing)
         }
 
     /** 外部存储 + 能打开 zip 的 uri 直接当备份读。 */
@@ -339,7 +403,7 @@ object Exporter {
         name.lowercase(Locale.ROOT).let { it.endsWith(".zip") }
 
     private fun resolveName(resolver: ContentResolver, shot: Shot): String {
-        val fallback = if (shot.isVideo) "video_${shot.id}.mp4" else "photo_${shot.id}.jpg"
+        if (shot.name.isNotBlank()) return shot.name
         return runCatching {
             resolver.query(
                 shot.uri,
@@ -350,7 +414,7 @@ object Exporter {
             )?.use { c ->
                 if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() } else null
             }
-        }.getOrNull() ?: fallback
+        }.getOrNull() ?: fallbackName(shot)
     }
 
     private fun querySize(resolver: ContentResolver, uri: Uri): Long = runCatching {

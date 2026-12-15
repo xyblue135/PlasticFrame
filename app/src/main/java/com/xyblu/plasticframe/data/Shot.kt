@@ -12,4 +12,6 @@ data class Shot(
     val bucketName: String,
     val durationMs: Long,
     val sizeBytes: Long,
+    /** 相册里的原始文件名（DISPLAY_NAME），备份条目和换位置后重新匹配都靠它。 */
+    val name: String = "",
 )
