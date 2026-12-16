@@ -14,9 +14,9 @@
 
 ### 📥 [点击下载最新 APK (Download Latest APK)](../../releases/latest)
 
-> 当前版本：**v1.1.2**（照片路径一行显示不全时自动缓慢滚动；仓库按平台整理为 `android/` 与 `windows/`；GitHub CI/CD 同时构建 Android APK 与 Windows 安装包）
+> 当前版本：**v1.1.2**（照片路径一行显示不全时自动缓慢滚动；仓库按平台整理为 `android/` 与 `windows/`；GitHub CI/CD 构建 Android APK 与 Windows 绿色便携包）
 >
-> Windows 电脑版：GitHub Release 同时提供安装包 `PlasticFrame-1.1.2.exe` / `PlasticFrame-1.1.2.msi` 和免安装便携包 `PlasticFrame-1.1.2-windows-x64.zip`（解压运行 `PlasticFrame.exe`）
+> Windows 电脑版：GitHub Release 提供免安装绿色便携包 `PlasticFrame-1.1.2-windows-x64.zip`（解压后运行 `PlasticFrame.exe`，无需安装）
 
 ---
 
@@ -95,7 +95,7 @@ PlasticFrame/
 ├── windows/          # Windows 电脑端源码（Kotlin + Compose Multiplatform），Gradle 模块 :windows
 ├── docs/             # README 截图
 ├── assets/           # 图标等素材
-├── dist/             # 本地打包产物（不提交）：dist/android/ 放 APK，dist/windows/ 放 exe / msi / 便携 zip
+├── dist/             # 本地打包产物（不提交）：dist/android/ 放 APK，dist/windows/ 放绿色便携 zip
 └── .github/          # GitHub Actions CI/CD
 ```
 
@@ -105,10 +105,10 @@ PlasticFrame/
 
 - **技术栈**：Android 端 Kotlin + Jetpack Compose（最低支持 Android 11 / API 30）；Windows 电脑端 Kotlin + Compose Multiplatform（JDK 17），与手机端同一套 UI 与备份格式（zip 互通）。
 - **本地构建（Android）**：`./gradlew :android:testDebugUnitTest` 跑 71 个单元测试（含导航回归），`./gradlew :android:assembleRelease` 打 release 包（输出在 `android/build/outputs/apk/release/`）。
-- **本地构建（Windows 电脑版）**：`./gradlew :windows:run` 直接运行；`./gradlew :windows:test` 跑桌面端测试（扫描/换目录沿用编号、仅元数据导出与还原、UI 冒烟）；`./gradlew :windows:createDistributable` 生成免安装程序目录（`windows/build/compose/binaries/main/app/PlasticFrame/PlasticFrame.exe`）；`./gradlew :windows:packageMsi` / `packageExe` 生成安装包（需要 WiX 3.11）。
+- **本地构建（Windows 电脑版）**：`./gradlew :windows:run` 直接运行；`./gradlew :windows:test` 跑桌面端测试（扫描/换目录沿用编号、仅元数据导出与还原、UI 冒烟）；`./gradlew :windows:createDistributable` 生成免安装绿色程序目录（`windows/build/compose/binaries/main/app/PlasticFrame/PlasticFrame.exe`），打包成 zip 即绿色版；Windows 端只发布绿色版，不再构建 exe / msi 安装包。
   - 电脑版数据目录：`%APPDATA%\PlasticFrame`（整理记录、`media_index.tsv` 索引）；备份文件默认存到 `下载/可塑帧`，压缩副本存到 `图片/可塑帧`。
   - 电脑版首次启动会让你选一个照片文件夹（默认推荐系统「图片」），之后可在「我的 → 照片文件夹」里换目录；换目录后记录按文件名 + 大小自动接回。
-- **CI/CD**：`.github/workflows/ci.yml` —— 推送 `main` 自动跑 Android 与 Windows 两端单元测试；推送 `v*` 标签时自动构建 Android release APK（用仓库 Secrets 里的 release key 签名）与 Windows 的 exe / msi / 便携 zip，并一起挂到 GitHub Release。
+- **CI/CD**：`.github/workflows/ci.yml` —— 推送 `main` 自动跑 Android 与 Windows 两端单元测试；推送 `v*` 标签时自动构建 Android release APK（用仓库 Secrets 里的 release key 签名）与 Windows 绿色便携 zip，并一起挂到 GitHub Release。
 
 ---
 

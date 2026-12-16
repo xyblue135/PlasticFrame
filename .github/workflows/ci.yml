@@ -113,7 +113,7 @@ jobs:
           path: dist/android/PlasticFrame-*.apk
 
   windows-release:
-    name: 构建 Windows 安装包与便携包
+    name: 构建 Windows 绿色便携包
     needs: windows-test
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
@@ -128,45 +128,21 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Pre-cache WiX Toolset 3.11 (for jpackage msi/exe)
-        shell: pwsh
-        run: |
-          $dir = Join-Path $env:USERPROFILE ".gradle\compose-jb"
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          $zip = Join-Path $dir "wix311.zip"
-          if (!(Test-Path $zip)) {
-            $urls = @(
-              "https://github.com/wixtoolset/wix3/releases/download/wix3112rtm/wix311-binaries.zip",
-              "https://ghfast.top/https://github.com/wixtoolset/wix3/releases/download/wix3112rtm/wix311-binaries.zip"
-            )
-            foreach ($u in $urls) {
-              try {
-                Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing
-                if ((Get-Item $zip).Length -gt 1000000) { break }
-              } catch {
-                Write-Host "download failed from $u : $_"
-              }
-            }
-          }
-          Get-Item $zip | Select-Object FullName, Length
-
-      - name: Build Windows installers and portable package
-        run: .\gradlew.bat :windows:packageMsi :windows:packageExe :windows:createDistributable --no-daemon --stacktrace
+      - name: Build Windows portable package (green version)
+        run: .\gradlew.bat :windows:createDistributable --no-daemon --stacktrace
 
       - name: Prepare artifacts
         shell: pwsh
         run: |
           $v = "$env:GITHUB_REF_NAME" -replace '^v', ''
           New-Item -ItemType Directory -Force dist\windows | Out-Null
-          Copy-Item "windows\build\compose\binaries\main\msi\PlasticFrame-$v.msi" "dist\windows\"
-          Copy-Item "windows\build\compose\binaries\main\exe\PlasticFrame-$v.exe" "dist\windows\"
           Compress-Archive -Path "windows\build\compose\binaries\main\app\PlasticFrame" -DestinationPath "dist\windows\PlasticFrame-$v-windows-x64.zip" -Force
           Get-ChildItem dist\windows | Select-Object Name, Length
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: windows-packages
+          name: windows-portable
           path: dist/windows/*
 
   release:
@@ -186,7 +162,7 @@ jobs:
       - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
-          name: windows-packages
+          name: windows-portable
           path: dist
 
       - name: List release files
@@ -199,6 +175,4 @@ jobs:
           generate_release_notes: true
           files: |
             dist/PlasticFrame-*.apk
-            dist/PlasticFrame-*.exe
-            dist/PlasticFrame-*.msi
             dist/PlasticFrame-*-windows-x64.zip
