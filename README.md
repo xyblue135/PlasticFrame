@@ -14,9 +14,9 @@
 
 ### 📥 [点击下载最新 APK (Download Latest APK)](../../releases/latest)
 
-> 当前版本：**v1.1.3**（精简收藏功能；新增启动首张隐私遮挡、漫游三种顺序、复合筛选面板、漫游 / 相似图独立「预览放大」按钮、相似图整组全选与全部删除；仓库按平台整理为 `android/` 与 `windows/`；GitHub CI/CD 构建 Android APK 与 Windows 绿色便携包）
+> 当前版本：**v1.1.4**（整理记录即时落盘、重启后已处理照片排到未处理之后；备份条目新增头尾 64KB 内容指纹 `print`，改名/换位置也能还原对上；移除冗余 `status`/`durationMs`；删除时显示「正在存入回收站 x / N」进度遮罩；相似页条件栏自动换行；仓库按平台整理为 `android/` 与 `windows/`；GitHub CI/CD 构建 Android APK 与 Windows 绿色便携包）
 >
-> Windows 电脑版：GitHub Release 提供免安装绿色便携包 `PlasticFrame-1.1.3-windows-x64.zip`（解压后运行 `PlasticFrame.exe`，无需安装）
+> Windows 电脑版：GitHub Release 提供免安装绿色便携包 `PlasticFrame-1.1.4-windows-x64.zip`（解压后运行 `PlasticFrame.exe`，无需安装）
 
 ---
 
@@ -107,7 +107,7 @@ PlasticFrame/
 ## 开发与发布 (Development)
 
 - **技术栈**：Android 端 Kotlin + Jetpack Compose（最低支持 Android 11 / API 30）；Windows 电脑端 Kotlin + Compose Multiplatform（JDK 17），与手机端同一套 UI 与备份格式（zip 互通）。
-- **本地构建（Android）**：`./gradlew :android:testDebugUnitTest` 跑 78 个单元测试（含导航回归、隐私遮挡 / 顺序 / 复合筛选 / 预览与相似图整组操作），`./gradlew :android:assembleRelease` 打 release 包（输出在 `android/build/outputs/apk/release/`）。
+- **本地构建（Android）**：`./gradlew :android:testDebugUnitTest` 跑 82 个单元测试（含导航回归、隐私遮挡 / 顺序 / 复合筛选 / 预览与相似图整组操作、内容指纹还原匹配与记录持久化），`./gradlew :android:assembleRelease` 打 release 包（输出在 `android/build/outputs/apk/release/`）。
 - **本地构建（Windows 电脑版）**：`./gradlew :windows:run` 直接运行；`./gradlew :windows:test` 跑 8 个桌面端测试（扫描/换目录沿用编号、仅元数据导出与还原、UI 冒烟）；`./gradlew :windows:createDistributable` 生成免安装绿色程序目录（`windows/build/compose/binaries/main/app/PlasticFrame/PlasticFrame.exe`），打包成 zip 即绿色版；Windows 端只发布绿色版，不再构建 exe / msi 安装包。
   - 电脑版数据目录：`%APPDATA%\PlasticFrame`（整理记录、`media_index.tsv` 索引）；备份文件默认存到 `下载/可塑帧`，压缩副本存到 `图片/可塑帧`。
   - 电脑版首次启动会让你选一个照片文件夹（默认推荐系统「图片」），之后可在「我的 → 照片文件夹」里换目录；换目录后记录按文件名 + 大小自动接回。

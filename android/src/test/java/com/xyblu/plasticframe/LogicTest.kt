@@ -2,6 +2,7 @@ package com.xyblu.plasticframe
 
 import com.xyblu.plasticframe.data.BackupFormat
 import com.xyblu.plasticframe.data.Completed
+import com.xyblu.plasticframe.data.ContentPrint
 import com.xyblu.plasticframe.data.RestoreMode
 import com.xyblu.plasticframe.data.Store
 import com.xyblu.plasticframe.data.applyRestoreTo
@@ -21,6 +22,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -72,6 +74,22 @@ class LogicTest {
         assertEquals(
             setOf(1L, 2L, 3L),
             RoamOrder.order(items, { it.id }, { it.id }, emptySet(), RoamOrder.Mode.RANDOM, Random(3)).map { it.id }.toSet(),
+        )
+    }
+
+    @Test
+    fun seenItemsGoAfterUnseenInTimeOrder() {
+        val items = listOf(Item(1L), Item(3L), Item(2L))
+        val seen = setOf(3L)
+        // 倒序：没看过的 [2,1] 在前且按时间倒序，看过的 [3] 排最后
+        assertEquals(
+            listOf(2L, 1L, 3L),
+            RoamOrder.order(items, { it.id }, { it.id }, seen, RoamOrder.Mode.DESC).map { it.id },
+        )
+        // 正序：没看过的 [1,2] 在前且按时间正序，看过的 [3] 排最后
+        assertEquals(
+            listOf(1L, 2L, 3L),
+            RoamOrder.order(items, { it.id }, { it.id }, seen, RoamOrder.Mode.ASC).map { it.id },
         )
     }
 
@@ -367,8 +385,8 @@ class LogicTest {
             settings = BackupFormat.Settings(sensitivity = 2, hapticOn = false, themeMode = "dark", accentIdx = 3),
         ),
         entries = listOf(
-            BackupFormat.Entry("photos/IMG_2026 \"夏天\".jpg", 1, "IMG_2026 \"夏天\".jpg", false, 1765000000000L, "相机", 123456L, 0),
-            BackupFormat.Entry("photos/VID_1.mp4", 2, "VID_1.mp4", true, 1765000001000L, "屏幕录制", 999999L, 42000),
+            BackupFormat.Entry("photos/IMG_2026 \"夏天\".jpg", 1, "IMG_2026 \"夏天\".jpg", false, 1765000000000L, "相机", 123456L, "11112222333344445555666677778888"),
+            BackupFormat.Entry("photos/VID_1.mp4", 2, "VID_1.mp4", true, 1765000001000L, "屏幕录制", 999999L, ""),
         ),
     )
 
@@ -635,20 +653,22 @@ class LogicTest {
         val m = sampleManifest().copy(
             photosIncluded = false,
             entries = listOf(
-                BackupFormat.Entry("", 7, "IMG_7.jpg", false, 1765000000000L, "相机", 1234L, 0, "done"),
-                BackupFormat.Entry("", 8, "VID_8.mp4", true, 1765000001000L, "屏幕录制", 5678L, 42000, "pending_delete"),
+                BackupFormat.Entry("", 7, "IMG_7.jpg", false, 1765000000000L, "相机", 1234L, "aa11bb22cc33dd44ee55ff6677889900"),
+                BackupFormat.Entry("", 8, "VID_8.mp4", true, 1765000001000L, "屏幕录制", 5678L, ""),
             ),
         )
         val text = BackupFormat.encode(m)
         assertTrue(text.contains("\"photosIncluded\": false"))
-        assertTrue(text.contains("\"status\": \"done\""))
+        assertTrue(text.contains("\"print\": \"aa11bb22cc33dd44ee55ff6677889900\""))
+        assertFalse(text.contains("\"status\""))
+        assertFalse(text.contains("\"durationMs\""))
         val back = BackupFormat.decode(text)
         assertEquals(false, back.photosIncluded)
         assertEquals(2, back.entries.size)
         assertEquals("", back.entries[0].file)
         assertEquals("IMG_7.jpg", back.entries[0].name)
-        assertEquals("done", back.entries[0].status)
-        assertEquals("pending_delete", back.entries[1].status)
+        assertEquals("aa11bb22cc33dd44ee55ff6677889900", back.entries[0].print)
+        assertEquals("", back.entries[1].print)
 
         // 老备份没有 photosIncluded 字段，按 true（含照片）处理
         val old = BackupFormat.decode("""{"format":"plasticframe-backup","formatVersion":1,"entries":[]}""")
@@ -662,8 +682,8 @@ class LogicTest {
         assertEquals("a.jpg", meta.entries[0].name)
     }
 
-    private fun entry(id: Long, name: String, date: Long, size: Long, status: String = "") =
-        BackupFormat.Entry("", id, name, false, date, "相机", size, 0, status)
+    private fun entry(id: Long, name: String, date: Long, size: Long, print: String = "") =
+        BackupFormat.Entry("", id, name, false, date, "相机", size, print)
 
     @Test
     fun resolveKeepsSameIdAndRematchesMovedOrCopiedPhotos() {
@@ -716,6 +736,48 @@ class LogicTest {
         assertEquals(listOf(1L, 2L), r.manifest.state.pendingDelete)
         assertEquals(2, r.matched)
         assertEquals(1, r.missing)
+    }
+
+    @Test
+    fun resolveMatchesRenamedMovedPhotoBySizeAndContentPrint() {
+        val manifest = sampleManifest().copy(
+            photosIncluded = false,
+            entries = listOf(
+                BackupFormat.Entry("", 70, "old_name.jpg", false, 1000, "相机", 500, "print-70"),
+                BackupFormat.Entry("", 71, "x.jpg", false, 2000, "相机", 600, "print-71"),
+                BackupFormat.Entry("", 72, "no_print.jpg", false, 3000, "相机", 700, ""),
+            ),
+            state = BackupFormat.State(pendingDelete = listOf(70L, 71L, 72L)),
+        )
+        val local = listOf(
+            LocalMedia(700, "new_name.jpg", 9999, 500), // 改了名也换了位置，只能靠大小+内容指纹
+            LocalMedia(701, "x.jpg", 2000, 600), // 同名+时间直接对上，不需要读指纹
+            LocalMedia(702, "other.jpg", 3000, 500),
+        )
+        val reads = mutableListOf<Long>()
+        val prints = mapOf(700L to "print-70", 702L to "print-zzz")
+        val r = RestoreResolve.resolve(manifest, local) { lm ->
+            reads += lm.id
+            prints[lm.id]
+        }
+        assertEquals(listOf(700L, 701L), r.manifest.state.pendingDelete)
+        assertEquals(2, r.matched)
+        assertEquals(1, r.byPrint)
+        assertEquals(1, r.missing)
+        assertTrue(700L in reads)
+        assertFalse(701L in reads) // 已经按文件名对上的不读文件
+    }
+
+    @Test
+    fun contentPrintIsStableAndDistinguishesMiddleOnlyChanges() {
+        val head = ByteArray(ContentPrint.SAMPLE) { 1 }
+        val tail = ByteArray(ContentPrint.SAMPLE) { 2 }
+        val a = ContentPrint.fromParts(1_000_000L, head, tail)
+        assertEquals(32, a.length)
+        assertEquals(a, ContentPrint.fromParts(1_000_000L, head, tail))
+        assertTrue(a != ContentPrint.fromParts(1_000_000L, head, ByteArray(ContentPrint.SAMPLE) { 3 }))
+        assertTrue(a != ContentPrint.fromParts(999_999L, head, tail))
+        assertEquals("", ContentPrint.fromParts(0L, ByteArray(0), ByteArray(0)))
     }
 
     @Test

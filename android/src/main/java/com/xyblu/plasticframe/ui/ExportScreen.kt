@@ -179,7 +179,7 @@ fun ExportScreen(
             Spacer(Modifier.height(8.dp))
             ScopeOption(
                 title = "只导出整理记录（仅元数据，不含照片）",
-                sub = "只有一份 ${Exporter.MANIFEST_NAME}，体积极小；逐张记下文件名、拍摄时间、大小和整理状态（已看 / 已完成 / 待删除 / 未整理），方便知道哪些整理过、哪些没有，也能在重装后还原记录",
+                sub = "只有一份 ${Exporter.MANIFEST_NAME}，体积极小；逐张记下文件名、拍摄时间、大小、内容指纹（头尾各 64KB 的 SHA-256）和整理状态（已看 / 已完成 / 待删除 / 未整理），方便知道哪些整理过、哪些没有，也能在重装后还原记录",
                 selected = !includePhotos,
                 enabled = !running,
             ) { includePhotos = false }
@@ -188,7 +188,7 @@ fun ExportScreen(
             Text(
                 "保存位置：内部存储 / Download / ${Exporter.FOLDER} / 。" +
                     (if (includePhotos) "只读取原文件，不会移动或改动相册里的照片；实况照片按原始文件整份打包，内嵌视频不会丢。"
-                    else "只导出整理记录：不读取照片字节，不含照片文件；需要照片时请选上面的「完整备份」。") +
+                    else "只导出整理记录：不打包照片文件，但每张会读开头和结尾各 64KB 算内容指纹（照片移动/改名后仍能对上记录）；需要照片文件请选上面的「完整备份」。") +
                     "zip 里都有 ${Exporter.MANIFEST_NAME}：本应用用它记录版本、签名指纹与整理状态，换签名重装后靠「从备份还原」读回；别的软件不读它也不影响照片。",
                 fontSize = 11.5.sp,
                 color = palette.sub,
@@ -203,7 +203,7 @@ fun ExportScreen(
             val p = progress
             if (running && p != null) {
                 Text(
-                    if (!includePhotos) "正在写入整理记录…"
+                    if (!includePhotos) "正在计算内容指纹并写入整理记录…"
                     else "正在打包 ${p.done} / ${p.total} · 已写入 ${Fmt.bytes(p.bytes)}",
                     fontSize = 12.sp,
                     color = palette.text,

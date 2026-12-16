@@ -118,6 +118,35 @@ class FeatureTest {
     }
 
     @Test
+    fun processedPhotosStayProcessedAfterRestart() {
+        val s = AppState(compose.activity)
+        s.seedShotsForTest(basicShots()) // 倒序 [2, 3, 1]
+        s.advance() // 处理最新一张 2（保留 / 已完成）
+        assertTrue(s.seen.contains(2L))
+        assertTrue(s.doneOrder.contains(2L))
+
+        // 不手动调用 flushAll：等后台保存线程自动落盘（模拟处理完立刻划掉应用）
+        val seenFile = java.io.File(compose.activity.filesDir, "seen.txt")
+        val doneFile = java.io.File(compose.activity.filesDir, "done_order.txt")
+        val deadline = System.currentTimeMillis() + 3000
+        fun saved(f: java.io.File): Boolean =
+            f.exists() && runCatching { f.readText().lineSequence().any { it.trim() == "2" } }.getOrDefault(false)
+        while (System.currentTimeMillis() < deadline && !(saved(seenFile) && saved(doneFile))) {
+            Thread.sleep(20)
+        }
+        assertTrue("seen.txt 未自动落盘", saved(seenFile))
+        assertTrue("done_order.txt 未自动落盘", saved(doneFile))
+
+        // 模拟划掉应用后重启：新建一份状态，从同一目录读回记录
+        val s2 = AppState(compose.activity)
+        assertTrue(s2.seen.contains(2L))
+        assertTrue(s2.doneOrder.contains(2L))
+        s2.seedShotsForTest(basicShots())
+        // 已处理过的 2 排到未处理之后，重开从还没处理的照片继续
+        assertEquals(listOf(3L, 1L, 2L), s2.queue.map { it.id })
+    }
+
+    @Test
     fun roamPreviewButtonOpensPreviewCallback() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(basicShots())

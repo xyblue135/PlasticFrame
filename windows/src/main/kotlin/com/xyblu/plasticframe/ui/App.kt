@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -107,6 +110,8 @@ private fun AppContent(
     var reviewTab by remember { mutableStateOf(ReviewTab.DELETE) }
     var scopeOpen by remember { mutableStateOf(false) }
     var backingUp by remember { mutableStateOf(false) }
+    var deleteDone by remember { mutableIntStateOf(0) }
+    var deleteTotal by remember { mutableIntStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
     var previewShot by remember { mutableStateOf<Shot?>(null) }
 
@@ -142,16 +147,22 @@ private fun AppContent(
     fun requestDelete(list: List<Shot>) {
         if (list.isEmpty() || backingUp) return
         backingUp = true
-        toast = "先备份到回收站…"
+        deleteDone = 0
+        deleteTotal = list.size
         scope.launch {
-            val entries = withContext(Dispatchers.IO) {
-                list.mapNotNull { runCatching { state.trash.put(it) }.getOrNull() }
+            val entries = ArrayList<TrashEntry>(list.size)
+            for (s in list) {
+                val e = withContext(Dispatchers.IO) { runCatching { state.trash.put(s) }.getOrNull() }
+                if (e == null) break
+                entries += e
+                deleteDone += 1
             }
             // 没备全就整体回滚，绝不出现「已删但恢复不了」
             if (entries.size != list.size) {
                 state.trash.rollback(entries)
                 backingUp = false
-                toast = "备份到回收站失败，已取消删除"
+                deleteTotal = 0
+                toast = "复制到回收站失败，已取消删除（原图未动）"
                 return@launch
             }
             // 全部拷进回收站后，再把原文件从相册目录挪走（删除）
@@ -161,6 +172,7 @@ private fun AppContent(
             val goneIds = gone.map { it.id }.toHashSet()
             state.trash.rollback(entries.filter { it.origId !in goneIds })
             backingUp = false
+            deleteTotal = 0
             if (gone.isEmpty()) {
                 toast = "删除失败，原文件没有被改动"
                 return@launch
@@ -296,6 +308,42 @@ private fun AppContent(
                 state = state,
                 onDismiss = { scopeOpen = false },
             )
+        }
+
+        if (backingUp) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(palette.bg.copy(alpha = 0.86f))
+                    .testTag("delete-progress"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 34.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator(
+                        color = palette.accent,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        if (deleteTotal > 0) "正在存入回收站 $deleteDone / $deleteTotal" else "正在存入回收站…",
+                        color = palette.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "先给原图完整复制一份到应用内的回收站，复制完成后才会删除原文件；之后可在「我的 → 回收站」恢复",
+                        color = palette.sub,
+                        fontSize = 11.5.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
         }
 
         if (toast != null) {

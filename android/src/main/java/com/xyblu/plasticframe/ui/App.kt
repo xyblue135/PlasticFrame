@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,11 +47,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xyblu.plasticframe.data.AppState
 import com.xyblu.plasticframe.data.ExportScope
 import com.xyblu.plasticframe.data.Fmt
@@ -114,6 +120,21 @@ private fun AppContent(
     val palette = P
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // 退到后台 / 被从最近任务划掉前立即落盘，避免最后几秒的「已看 / 已完成 / 待删除」记录丢失
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                state.flushAll()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            state.flushAll()
+        }
+    }
 
     var granted by remember { mutableStateOf(Perms.has(ctx)) }
     var tab by remember { mutableIntStateOf(0) }
@@ -128,6 +149,8 @@ private fun AppContent(
     var pendingDeleteShots by remember { mutableStateOf<List<Shot>>(emptyList()) }
     var pendingDeleteEntries by remember { mutableStateOf<List<TrashEntry>>(emptyList()) }
     var backingUp by remember { mutableStateOf(false) }
+    var deleteDone by remember { mutableIntStateOf(0) }
+    var deleteTotal by remember { mutableIntStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
     var previewShot by remember { mutableStateOf<Shot?>(null) }
 
@@ -157,21 +180,28 @@ private fun AppContent(
     fun requestDelete(list: List<Shot>) {
         if (list.isEmpty() || backingUp) return
         backingUp = true
-        toast = "先备份到回收站…"
+        deleteDone = 0
+        deleteTotal = list.size
         scope.launch {
-            val entries = withContext(Dispatchers.IO) {
-                list.mapNotNull { runCatching { state.trash.put(it) }.getOrNull() }
+            val entries = ArrayList<TrashEntry>(list.size)
+            for (s in list) {
+                val e = runCatching { state.trash.put(s) }.getOrNull()
+                if (e == null) break
+                entries += e
+                deleteDone += 1
             }
             // 没备全就整体回滚，绝不出现「已删但恢复不了」
             if (entries.size != list.size) {
                 state.trash.rollback(entries)
                 backingUp = false
-                toast = "备份失败，已取消删除"
+                deleteTotal = 0
+                toast = "复制到回收站失败，已取消删除（原图未动）"
                 return@launch
             }
             pendingDeleteShots = list
             pendingDeleteEntries = entries
             backingUp = false
+            deleteTotal = 0
             runCatching {
                 val pi = MediaStore.createDeleteRequest(ctx.contentResolver, list.map { it.uri })
                 deleteLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
@@ -352,6 +382,42 @@ private fun AppContent(
                     .navigationBarsPadding(),
             ) {
                 MemoryViewer(previewing) { previewShot = null }
+            }
+        }
+
+        if (backingUp) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(palette.bg.copy(alpha = 0.86f))
+                    .testTag("delete-progress"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 34.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    CircularProgressIndicator(
+                        color = palette.accent,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(30.dp),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        if (deleteTotal > 0) "正在存入回收站 $deleteDone / $deleteTotal" else "正在存入回收站…",
+                        color = palette.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "先给原图完整复制一份到应用内的回收站，复制完成后才会删除原文件；之后可在「我的 → 回收站」恢复",
+                        color = palette.sub,
+                        fontSize = 11.5.sp,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 17.sp,
+                    )
+                }
             }
         }
     }

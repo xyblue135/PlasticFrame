@@ -81,9 +81,8 @@ object BackupFormat {
         val dateMs: Long,
         val bucket: String,
         val sizeBytes: Long,
-        val durationMs: Long,
-        /** 导出时的整理状态（给人看的冗余字段）：untouched / seen / done / pending_delete。 */
-        val status: String = "",
+        /** 内容指纹（头尾各 64KB + 大小 的 SHA-256 前 32 位十六进制）；老备份没有这个字段，为空串。 */
+        val print: String = "",
     )
 
     data class Manifest(
@@ -158,8 +157,7 @@ object BackupFormat {
                     "dateMs" to e.dateMs,
                     "bucket" to e.bucket,
                     "sizeBytes" to e.sizeBytes,
-                    "durationMs" to e.durationMs,
-                    "status" to e.status,
+                    "print" to e.print,
                 )
             },
         )
@@ -310,8 +308,7 @@ object BackupFormat {
                     dateMs = e.long("dateMs") ?: 0L,
                     bucket = e.str("bucket") ?: "",
                     sizeBytes = e.long("sizeBytes") ?: 0L,
-                    durationMs = e.long("durationMs") ?: 0L,
-                    status = e.str("status") ?: "",
+                    print = e.str("print") ?: "",
                 )
             }
         }

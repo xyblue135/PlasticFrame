@@ -76,6 +76,8 @@ object Exporter {
         val matched: Int = 0,
         /** 其中相册编号变了、靠 文件名+拍摄时间+大小 重新对上的条数。 */
         val rematched: Int = 0,
+        /** 其中靠内容指纹（头尾各 64KB 的 SHA-256）对上的条数。 */
+        val byPrint: Int = 0,
     ) {
         val metadataOnly: Boolean get() = !manifest.photosIncluded
     }
@@ -166,14 +168,6 @@ object Exporter {
         }
     }
 
-    /** 导出时这张照片在整理流程里的状态（给 entries.status 用，纯展示）。 */
-    fun entryStatus(id: Long, state: BackupFormat.State): String = when {
-        id in state.pendingDelete -> "pending_delete"
-        id in state.doneOrder -> "done"
-        id in state.seen -> "seen"
-        else -> "untouched"
-    }
-
     /**
      * 把导出范围、来源信息、状态快照和条目表组装成元数据文本。
      * [photosIncluded] = false 时 entries 只记录关联信息（不带包内路径）。
@@ -185,6 +179,7 @@ object Exporter {
         exportedAt: Long,
         entryPairs: List<Pair<Shot, String>>,
         photosIncluded: Boolean = true,
+        prints: Map<Long, String> = emptyMap(),
     ): String {
         val snap = state.snapshot()
         val m = BackupFormat.Manifest(
@@ -207,8 +202,7 @@ object Exporter {
                     dateMs = s.dateMs,
                     bucket = s.bucketName,
                     sizeBytes = s.sizeBytes,
-                    durationMs = s.durationMs,
-                    status = entryStatus(s.id, snap),
+                    print = prints[s.id].orEmpty(),
                 )
             },
             photosIncluded = photosIncluded,
@@ -255,10 +249,18 @@ object Exporter {
             ?: throw IllegalStateException("无法在 Download 目录里创建文件")
         try {
             if (!includePhotos) {
-                // 只写元数据：不碰照片字节，千张相册也是瞬间完成
+                // 只写元数据：每张只读头尾各 64KB 算内容指纹，不打包照片文件
+                val prints = HashMap<Long, String>(shots.size * 2)
+                shots.forEachIndexed { i, s ->
+                    currentCoroutineContext().ensureActive()
+                    prints[s.id] = ContentPrint.of(ctx, s.uri, s.sizeBytes)
+                    if (i == 0 || (i + 1) % 25 == 0 || i == shots.lastIndex) {
+                        onProgress(Progress(i + 1, shots.size, 0L, "内容指纹"))
+                    }
+                }
                 val meta = MetaFile(
                     MANIFEST_NAME,
-                    buildManifest(ctx, state, scope, now, shots.map { it to "" }, photosIncluded = false),
+                    buildManifest(ctx, state, scope, now, shots.map { it to "" }, photosIncluded = false, prints = prints),
                 )
                 onProgress(Progress(0, shots.size, 0L, "整理记录"))
                 val bytes = resolver.openOutputStream(uri)?.use { out ->
@@ -273,7 +275,9 @@ object Exporter {
             }
             val origNames = shots.map { resolveName(resolver, it) }
             val files = planEntryNames(shots, origNames)
-            val meta = MetaFile(MANIFEST_NAME, buildManifest(ctx, state, scope, now, shots.zip(files)))
+            val prints = HashMap<Long, String>(shots.size * 2)
+            shots.forEach { s -> currentCoroutineContext().ensureActive(); prints[s.id] = ContentPrint.of(ctx, s.uri, s.sizeBytes) }
+            val meta = MetaFile(MANIFEST_NAME, buildManifest(ctx, state, scope, now, shots.zip(files), prints = prints))
             val sources = shots.mapIndexed { i, s ->
                 // zip 里实际的条目名就是 files[i]（photos/xxx，已由 planEntryNames 去重）
                 Source(files[i]) { resolver.openInputStream(s.uri) }
@@ -339,8 +343,12 @@ object Exporter {
      */
     suspend fun inspect(ctx: Context, uri: Uri): RestorePreview = withContext(Dispatchers.IO) {
         val manifest = readManifest(ctx, uri)
-        val local = localMedia(ctx)
-        val resolved = RestoreResolve.resolve(manifest, local)
+        val shots = MediaRepo(ctx).load()
+        val local = shots.map { LocalMedia(it.id, it.name, it.dateMs, it.sizeBytes) }
+        val byId = shots.associateBy { it.id }
+        val resolved = RestoreResolve.resolve(manifest, local) { lm ->
+            byId[lm.id]?.let { ContentPrint.of(ctx, it.uri, it.sizeBytes) }
+        }
         val m = resolved.manifest
         val localIds = local.map { it.id }.toHashSet()
         RestorePreview(
@@ -354,6 +362,7 @@ object Exporter {
             sameCert = BackupFormat.currentCert(ctx).equals(manifest.origin.certSha256, ignoreCase = true),
             matched = resolved.matched,
             rematched = resolved.rematched,
+            byPrint = resolved.byPrint,
         )
     }
 
@@ -389,8 +398,12 @@ object Exporter {
     suspend fun restoreState(ctx: Context, state: AppState, uri: Uri, mode: RestoreMode): RestoreReport =
         withContext(Dispatchers.IO) {
             val manifest = readManifest(ctx, uri)
-            val local = localMedia(ctx)
-            val resolved = RestoreResolve.resolve(manifest, local)
+            val shots = MediaRepo(ctx).load()
+            val local = shots.map { LocalMedia(it.id, it.name, it.dateMs, it.sizeBytes) }
+            val byId = shots.associateBy { it.id }
+            val resolved = RestoreResolve.resolve(manifest, local) { lm ->
+                byId[lm.id]?.let { ContentPrint.of(ctx, it.uri, it.sizeBytes) }
+            }
             val localIds = local.map { it.id }.toHashSet()
             val report = state.applyRestore(resolved.manifest, mode) { it in localIds }
             state.rebuild()

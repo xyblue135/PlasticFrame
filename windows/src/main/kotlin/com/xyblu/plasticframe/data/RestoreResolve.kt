@@ -15,8 +15,10 @@ data class ResolvedManifest(
     val manifest: BackupFormat.Manifest,
     /** 备份条目里能在本机相册找到对应照片的数量。 */
     val matched: Int,
-    /** 其中相册编号变了、靠文件名+拍摄时间/大小重新对上的数量。 */
+    /** 其中相册编号变了、靠文件名+拍摄时间/大小或内容指纹重新对上的数量。 */
     val rematched: Int,
+    /** 其中靠内容指纹（头尾 64KB + 大小）对上的数量。 */
+    val byPrint: Int = 0,
     /** 备份条目里在本机相册找不到的数量。 */
     val missing: Int,
 )
@@ -28,25 +30,35 @@ data class ResolvedManifest(
  * 同一台设备上通常直接按 ID 命中；但下面这些情况 ID 会变、但照片还是同一张：
  *  - 照片被复制/移动到别的相册目录（部分文件管理器会重新入库，拿到新 ID）；
  *  - 换了一台手机、或清空相册重新入库后再还原备份。
- * 所以 MANIFEST.json 的 entries 里除了 id 还记了文件名、拍摄时间、大小：
- * 先按 ID 找，找不到就在本机相册里按「文件名 + 拍摄时间 + 大小」找最能对上的那一张，
- * 把状态里的旧 ID 换成新 ID；实在找不到的才跳过，绝不误配到别的照片上。
+ * 所以按顺序匹配：
+ *  1. 旧 ID 直接命中；
+ *  2. 按「同名 + 拍摄时间/大小」找最能对上的那张（老备份只有这些信息）；
+ *  3. 还找不到时，对「文件大小完全相同」的候选按需算内容指纹（头尾各 64KB 的 SHA-256），
+ *     指纹一致就认领；改名又换位置也能接回记录。
+ * 实在找不到的才跳过，绝不误配到别的照片上。
  */
 object RestoreResolve {
 
-    fun resolve(manifest: BackupFormat.Manifest, local: List<LocalMedia>): ResolvedManifest {
+    fun resolve(
+        manifest: BackupFormat.Manifest,
+        local: List<LocalMedia>,
+        printOf: ((LocalMedia) -> String?)? = null,
+    ): ResolvedManifest {
         val localById = HashMap<Long, LocalMedia>(local.size * 2)
         val byName = HashMap<String, MutableList<LocalMedia>>()
+        val bySize = HashMap<Long, MutableList<LocalMedia>>()
         for (m in local) {
             localById[m.id] = m
             val key = nameKey(m.name)
             if (key.isNotEmpty()) byName.getOrPut(key) { ArrayList(2) }.add(m)
+            if (m.sizeBytes > 0) bySize.getOrPut(m.sizeBytes) { ArrayList(2) }.add(m)
         }
 
         val claimed = HashSet<Long>()
         val oldToNew = HashMap<Long, Long>()
         var matched = 0
         var rematched = 0
+        var byPrint = 0
 
         for (e in manifest.entries) {
             if (e.id in oldToNew) continue // 重复条目只认第一条
@@ -85,6 +97,29 @@ object RestoreResolve {
             }
         }
 
+        // 第三级兜底：按大小筛候选 + 内容指纹比对（只对还没对上的条目，按需读文件）
+        if (printOf != null) {
+            val cache = HashMap<Long, String>()
+            fun printOfLocal(c: LocalMedia): String =
+                cache.getOrPut(c.id) { runCatching { printOf(c) }.getOrNull().orEmpty().lowercase(Locale.ROOT) }
+
+            for (e in manifest.entries) {
+                if (e.id in oldToNew) continue
+                val want = e.print.trim().lowercase(Locale.ROOT)
+                if (want.isEmpty() || e.sizeBytes <= 0) continue
+                val cands = bySize[e.sizeBytes].orEmpty().filter { it.id !in claimed }
+                if (cands.isEmpty()) continue
+                val hits = cands.filter { printOfLocal(it) == want }
+                if (hits.isEmpty()) continue
+                val pick = hits.firstOrNull { e.dateMs > 0 && it.dateMs == e.dateMs } ?: hits.first()
+                oldToNew[e.id] = pick.id
+                claimed.add(pick.id)
+                matched++
+                if (pick.id != e.id) rematched++
+                byPrint++
+            }
+        }
+
         fun mapId(old: Long): Long? = oldToNew[old] ?: run {
             val direct = localById[old]
             if (direct != null && direct.id !in claimed) direct.id else null
@@ -110,6 +145,7 @@ object RestoreResolve {
             manifest = resolved,
             matched = matched,
             rematched = rematched,
+            byPrint = byPrint,
             missing = manifest.entries.count { it.id !in oldToNew },
         )
     }

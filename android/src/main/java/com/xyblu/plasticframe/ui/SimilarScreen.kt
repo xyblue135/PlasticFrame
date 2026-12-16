@@ -103,16 +103,15 @@ fun SimilarScreen(
             }
         }
 
-        Row(
+        FlowRow(
             Modifier
                 .fillMaxWidth()
                 .padding(start = 18.dp, end = 18.dp, top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Chip("最近500张", state.simLimit == 500) { state.simLimit = 500 }
             Chip("全部", state.simLimit == 0) { state.simLimit = 0 }
-            Spacer(Modifier.width(4.dp))
             Chip("严格", state.simThreshold == 4) { state.simThreshold = 4 }
             Chip("标准", state.simThreshold == 8) { state.simThreshold = 8 }
             Chip("宽松", state.simThreshold == 12) { state.simThreshold = 12 }

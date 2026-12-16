@@ -147,9 +147,10 @@ class DesktopLogicTest {
         assertFalse(m.photosIncluded)
         assertEquals(3, m.entries.size)
         assertTrue(m.entries.all { it.file == "" })
-        assertEquals("pending_delete", m.entries.first { it.name == "a.jpg" }.status)
-        assertEquals("done", m.entries.first { it.name == "b.jpg" }.status)
-        assertEquals("untouched", m.entries.first { it.name == "c.jpg" }.status)
+        assertTrue(m.entries.all { it.print.length == 32 })
+        assertEquals(3, m.entries.map { it.print }.toSet().size)
+        assertEquals(listOf(a.id), m.state.pendingDelete)
+        assertEquals(listOf(b.id), m.state.doneOrder)
 
         // 模拟「另一台设备 / 换了文件夹」：全新数据目录重新扫描，编号全变了
         val dataDir2 = File(tmp, "data2")

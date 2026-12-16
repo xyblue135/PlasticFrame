@@ -269,8 +269,13 @@ fun RestoreScreen(
                         InfoLine("整理记录", "待删除 ${m.state.pendingDelete.size} · 已完成 ${m.state.doneOrder.size} · 已看 ${m.state.seen.size}")
                         InfoLine(
                             "本机匹配",
-                            "${p.matched} / ${m.entries.size} 项" +
-                                if (p.rematched > 0) "（其中 ${p.rematched} 项相册编号变了，按文件名+时间+大小重新对上）" else "",
+                            "${p.matched} / ${m.entries.size} 项" + when {
+                                p.byPrint > 0 && p.rematched > p.byPrint ->
+                                    "（其中 ${p.byPrint} 项靠内容指纹、${p.rematched - p.byPrint} 项按文件名+时间+大小重新对上）"
+                                p.byPrint > 0 -> "（其中 ${p.byPrint} 项改了名或换了位置，靠内容指纹对上）"
+                                p.rematched > 0 -> "（其中 ${p.rematched} 项编号变了，按文件名+时间+大小重新对上）"
+                                else -> ""
+                            },
                         )
                         if (p.missingIds > 0) {
                             Spacer(Modifier.height(4.dp))

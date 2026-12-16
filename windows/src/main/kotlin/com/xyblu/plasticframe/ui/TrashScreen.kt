@@ -87,7 +87,7 @@ fun TrashScreen(state: AppState, onBack: () -> Unit, onChanged: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("回收站", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
                 Text(
-                    "${entries.size} 项 · ${Fmt.bytes(trash.totalBytes())} · 删除前已完整备份，可恢复",
+                    "${entries.size} 项 · ${Fmt.bytes(trash.totalBytes())} · 删除前已把原图完整复制进来，可恢复",
                     fontSize = 11.5.sp,
                     color = palette.sub,
                 )

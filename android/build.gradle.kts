@@ -24,8 +24,8 @@ android {
         applicationId = "com.xyblu.plasticframe"
         minSdk = 30
         targetSdk = 36
-        versionCode = 8
-        versionName = "1.1.3"
+        versionCode = 9
+        versionName = "1.1.4"
     }
 
     signingConfigs {

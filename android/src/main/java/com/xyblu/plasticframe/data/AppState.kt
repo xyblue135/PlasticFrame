@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 全局状态：相册快照、漫游队列、几份 id 记录。 */
 class AppState(val ctx: Context) {
@@ -17,6 +19,12 @@ class AppState(val ctx: Context) {
         fun idsInAlbum(ctx: Context): Set<Long> = runCatching { MediaRepo(ctx).load().map { it.id }.toHashSet() }
             .getOrDefault(emptySet())
     }
+
+    /** 状态变化后立即在后台写盘的单独线程：不卡手势，也不怕处理完马上划掉应用来不及保存。 */
+    private val saver = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "pf-state-save").apply { isDaemon = true }
+    }
+    private val saveQueued = AtomicBoolean(false)
 
     val store = Store(ctx)
     val seen = IdFile(File(ctx.filesDir, "seen.txt"), capacity = 20000)
@@ -233,6 +241,7 @@ class AppState(val ctx: Context) {
             store.bumpStats()
         }
         if (cursor < queue.size) cursor++
+        requestSave()
     }
 
     /** 上滑：标为待删除。记进 history，点「撤回」能反悔。 */
@@ -244,6 +253,7 @@ class AppState(val ctx: Context) {
         store.organizedTotal = store.organizedTotal + 1
         store.bumpStats()
         if (cursor < queue.size) cursor++
+        requestSave()
     }
 
     /** 已完成里的照片重新标记为待删除。 */
@@ -259,6 +269,7 @@ class AppState(val ctx: Context) {
             cursor = (cursor - removedBefore).coerceIn(0, queue.size)
         }
         store.bumpStats()
+        requestSave()
     }
 
     /** 撤销上一步：把刚才那张放回队首并清掉「已看」标记。 */
@@ -271,6 +282,7 @@ class AppState(val ctx: Context) {
         if (cursor > 0) cursor--
         store.organizedTotal = (store.organizedTotal - 1).coerceAtLeast(0)
         store.bumpStats()
+        requestSave()
         return last
     }
 
@@ -282,18 +294,39 @@ class AppState(val ctx: Context) {
             if (seen.contains(id)) markCompleted(id)
         }
         store.bumpStats()
+        requestSave()
     }
 
     fun recordDeleted(count: Int, bytes: Long) {
         store.deletedTotal = store.deletedTotal + count
         store.deletedBytes = store.deletedBytes + bytes
         store.bumpStats()
+        requestSave()
     }
 
     fun recordCompressed(count: Int, saved: Long) {
         store.compressedTotal = store.compressedTotal + count
         store.compressedSaved = store.compressedSaved + saved
         store.bumpStats()
+        requestSave()
+    }
+
+    /**
+     * 每次改完记录立刻调用：统计（SharedPreferences）马上落，三份 id 文件交给后台线程原子写入。
+     * 极端情况下连「处理完 → 立刻划掉应用」也不会丢刚处理的那张。
+     */
+    fun requestSave() {
+        store.flush()
+        if (saveQueued.compareAndSet(false, true)) {
+            saver.execute {
+                saveQueued.set(false)
+                runCatching {
+                    seen.flush()
+                    pendingDelete.flush()
+                    doneOrder.flush()
+                }
+            }
+        }
     }
 
     fun flushAll() {
@@ -314,12 +347,14 @@ class AppState(val ctx: Context) {
         pendingDelete.removeAll(set)
         doneOrder.removeAll(set)
         store.bumpStats()
+        requestSave()
     }
 
     fun clearSeen() {
         seen.clear()
         doneOrder.clear()
         rebuild()
+        requestSave()
     }
 
     /** 已完成：漫游里看过并保留、且仍在相册里的照片；默认最新完成的在最前。 */
@@ -427,6 +462,7 @@ class AppState(val ctx: Context) {
                 changed
             },
         ).copy(statsUpdated = 0, settingsApplied = false)
+        requestSave()
         return report.copy(
             statsUpdated = if (statsChanged) 1 else 0,
             settingsApplied = settingsChanged,
