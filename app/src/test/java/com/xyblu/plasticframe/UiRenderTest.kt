@@ -5,10 +5,13 @@ import android.graphics.Canvas
 import android.net.Uri
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import com.xyblu.plasticframe.ui.MemoryViewer
 import com.xyblu.plasticframe.data.AppState
 import com.xyblu.plasticframe.data.ExportScope
 import com.xyblu.plasticframe.data.Shot
@@ -315,6 +318,57 @@ class UiRenderTest {
         }
         compose.waitForIdle()
         shoot("08-窄屏320")
+    }
+
+    @Test
+    fun memoryViewerShowsPathAndPinchZooms() {
+        val shot = shots().first().copy(path = "/storage/emulated/0/Pictures/可塑帧示例/demo_01.jpg")
+        compose.setContent {
+            PlasticFrameTheme("light", 0) {
+                MemoryViewer(shot, onClose = {})
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("/storage/emulated/0/Pictures/可塑帧示例/demo_01.jpg").assertExists()
+        compose.onNodeWithText("双指放大 · 双击还原").assertExists()
+        compose.onNodeWithTag("memory-viewer").performTouchInput {
+            // 双指从中间向两侧拉开（Compose 测试里直接操作两个 pointer）
+            down(0, center + Offset(-40f, 0f))
+            down(1, center + Offset(40f, 0f))
+            moveTo(0, center + Offset(-70f, 0f))
+            moveTo(1, center + Offset(70f, 0f))
+            moveTo(0, center + Offset(-110f, 0f))
+            moveTo(1, center + Offset(110f, 0f))
+            moveTo(0, center + Offset(-140f, 0f))
+            moveTo(1, center + Offset(140f, 0f))
+            up(0)
+            up(1)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("双击还原").assertExists()
+    }
+
+    @Test
+    fun similarShowsPathAndHowItCompares() {
+        val s = AppState(compose.activity)
+        val seeded = shots().mapIndexed { i, sh ->
+            sh.copy(path = "/storage/emulated/0/Pictures/可塑帧示例/demo_$i.jpg")
+        }
+        s.seedShotsForTest(seeded)
+        // 1 和 3 指纹相同 → 一组
+        s.simHashes = mapOf(1L to 1234L, 3L to 1234L)
+        s.simScanned = true
+        s.simThreshold = 8
+        compose.setContent {
+            PlasticFrameTheme("light", 0) {
+                SimilarScreen(s, onDelete = {})
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("找到 1 组 · 共 2 张").assertExists()
+        compose.onNodeWithText("怎么比较的？").assertExists()
+        compose.onNodeWithText("/storage/emulated/0/Pictures/可塑帧示例/demo_0.jpg").assertExists()
+        compose.onNodeWithText("dHash 感知哈希 · 仅本机比对").assertExists()
     }
 
     private fun shoot(name: String) {

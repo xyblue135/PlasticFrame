@@ -2,8 +2,19 @@ package com.xyblu.plasticframe.data
 
 import android.content.ContentUris
 import android.content.Context
+import android.os.Environment
 import android.provider.MediaStore
 import kotlin.math.max
+
+/** 把 MediaStore 的 RELATIVE_PATH + 文件名拼成可读的本机路径。 */
+internal fun joinMediaPath(relativePath: String?, name: String): String {
+    if (name.isBlank()) return ""
+    val root = runCatching { Environment.getExternalStorageDirectory().absolutePath }
+        .getOrNull().orEmpty().trimEnd('/')
+        .ifEmpty { "/storage/emulated/0" }
+    val rel = relativePath.orEmpty().trim('/')
+    return if (rel.isEmpty()) "$root/$name" else "$root/$rel/$name"
+}
 
 /** 从 MediaStore 读相册。只读，不改任何文件。 */
 class MediaRepo(private val ctx: Context) {
@@ -26,6 +37,7 @@ class MediaRepo(private val ctx: Context) {
             MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Images.Media.SIZE,
             MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.MediaColumns.RELATIVE_PATH,
         )
         val res = ArrayList<Shot>(1024)
         ctx.contentResolver.query(base, proj, null, null, null)?.use { c ->
@@ -37,6 +49,7 @@ class MediaRepo(private val ctx: Context) {
                 val bucket = c.getString(4) ?: "相机"
                 val size = c.getLong(5)
                 val name = c.getString(6) ?: ""
+                val rel = c.getString(7)
                 res += Shot(
                     id = id,
                     uri = ContentUris.withAppendedId(base, id),
@@ -47,6 +60,7 @@ class MediaRepo(private val ctx: Context) {
                     durationMs = 0L,
                     sizeBytes = max(0L, size),
                     name = name,
+                    path = joinMediaPath(rel, name),
                 )
             }
         }
@@ -64,6 +78,7 @@ class MediaRepo(private val ctx: Context) {
             MediaStore.Video.Media.SIZE,
             MediaStore.Video.Media.DISPLAY_NAME,
             MediaStore.Video.Media.DURATION,
+            MediaStore.MediaColumns.RELATIVE_PATH,
         )
         val res = ArrayList<Shot>(256)
         ctx.contentResolver.query(base, proj, null, null, null)?.use { c ->
@@ -76,6 +91,7 @@ class MediaRepo(private val ctx: Context) {
                 val size = c.getLong(5)
                 val name = c.getString(6) ?: ""
                 val dur = c.getLong(7)
+                val rel = c.getString(8)
                 res += Shot(
                     id = id,
                     uri = ContentUris.withAppendedId(base, id),
@@ -86,6 +102,7 @@ class MediaRepo(private val ctx: Context) {
                     durationMs = max(0L, dur),
                     sizeBytes = max(0L, size),
                     name = name,
+                    path = joinMediaPath(rel, name),
                 )
             }
         }

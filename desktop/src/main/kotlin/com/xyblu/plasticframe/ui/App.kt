@@ -232,7 +232,11 @@ private fun AppContent(
                                 onOpenScope = { scopeOpen = true },
                                 onOpenMemories = { memoryOpen = true },
                             )
-                            1 -> SimilarScreen(state, onDelete = { requestDelete(it) })
+                            1 -> SimilarScreen(
+                                state = state,
+                                onDelete = { requestDelete(it) },
+                                onScan = { scope.launch { state.scanSimilar() } },
+                            )
                             2 -> ReviewScreen(
                                 state = state,
                                 onDelete = { requestDelete(it) },

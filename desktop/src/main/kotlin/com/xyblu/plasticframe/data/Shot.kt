@@ -15,4 +15,7 @@ data class Shot(
     val sizeBytes: Long,
     /** 原始文件名（含扩展名），备份条目和换目录后重新关联都靠它。 */
     val name: String,
-)
+) {
+    /** 文件在本机的绝对路径，只用于界面展示。 */
+    val path: String get() = file.absolutePath
+}

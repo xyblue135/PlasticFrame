@@ -14,7 +14,7 @@
 
 ### 📥 [点击下载最新 APK (Download Latest APK)](../../releases/latest)
 
-> 当前版本：**v1.1.0**（新增：只导出整理记录（仅元数据，不含照片）；换图册位置 / 相册编号变化时按「文件名 + 拍摄时间 + 大小」重新接回整理记录；新增同 UI 的 Windows 电脑版 `desktop/`）
+> 当前版本：**v1.1.1**（新增：看大图双指放大 / 双击还原；漫游卡片和看大图页显示照片的本机路径；相似图页面加算法说明、修复滑动卡手、切去漫游再回来不清空扫描结果和勾选）
 >
 > Windows 电脑版本机已打包：安装包 `PlasticFrame-1.1.0.exe` / `PlasticFrame-1.1.0.msi`；免安装便携包 `PlasticFrame-1.1.0-windows-x64.zip`（解压运行 `PlasticFrame.exe`）
 
@@ -65,7 +65,9 @@
 - **范围筛选**：按全部 / 照片 / 视频，再按相册或月份限定这一轮要整理的范围
 - **待办清单**：只有「待删除」和「已完成」两个列表，最近操作的排最前；已完成还能改回待删除
 - **安全回收站**：删除前先把原文件完整复制进应用内回收站并校验大小，系统删除后仍可恢复到原目录、原文件名、原拍摄时间
-- **相似图分组**：本地感知哈希分组，把连拍和相似照片放在一起，批量决定去留
+- **相似图分组**：本地 dHash 感知哈希（9×8 灰度 → 64 位指纹，按汉明距离分组）把连拍和相似照片放在一起，批量决定去留；页面内有「怎么比较的？」说明技术与优缺点，切去漫游再回来结果和勾选都保留
+- **看大图**：双指捏合放大（以指间为中心，最大 5 倍）、放大后拖动查看、双击在 1x / 2.5x 间切换，只缩放图片不动按钮文字
+- **照片位置**：漫游卡片底部、看大图页顶部、相似图每张缩略图下方都显示本机路径（如 `/storage/emulated/0/Pictures/...`）
 - **图片压缩**：可选最长边 2560 / 1920 / 1280，压缩副本另存，不覆盖原图
 - **备份导出与还原**：把全部或已完成的照片原样打包成 zip，包内附带 `MANIFEST.json` 元数据；重装或换签名后可从备份还原整理记录
 - **只导出整理记录**：可选择「只导出整理记录（仅元数据，不含照片）」——zip 里只有一份 `MANIFEST.json`，逐张记下文件名、拍摄时间、大小和整理状态（待删除 / 已完成 / 已看 / 未整理），体积极小，方便知道哪些照片整理过、哪些没有
@@ -88,7 +90,7 @@
 ## 开发与发布 (Development)
 
 - **技术栈**：Android 端 Kotlin + Jetpack Compose（最低支持 Android 11 / API 30）；Windows 电脑端 Kotlin + Compose Multiplatform（JDK 17），与手机端同一套 UI 与备份格式（zip 互通）。
-- **本地构建（Android）**：`./gradlew :app:testDebugUnitTest` 跑 69 个单元测试（含导航回归），`./gradlew :app:assembleRelease` 打 release 包。
+- **本地构建（Android）**：`./gradlew :app:testDebugUnitTest` 跑 71 个单元测试（含导航回归），`./gradlew :app:assembleRelease` 打 release 包。
 - **本地构建（Windows 电脑版）**：`./gradlew :desktop:run` 直接运行；`./gradlew :desktop:test` 跑桌面端测试（扫描/换目录沿用编号、仅元数据导出与还原、UI 冒烟）；`./gradlew :desktop:createDistributable` 生成免安装程序目录（`desktop/build/compose/binaries/main/app/PlasticFrame/PlasticFrame.exe`）；`./gradlew :desktop:packageMsi` / `packageExe` 生成安装包（需要 WiX 3.11）。
   - 电脑版数据目录：`%APPDATA%\PlasticFrame`（整理记录、`media_index.tsv` 索引）；备份文件默认存到 `下载/可塑帧`，压缩副本存到 `图片/可塑帧`。
   - 电脑版首次启动会让你选一个照片文件夹（默认推荐系统「图片」），之后可在「我的 → 照片文件夹」里换目录；换目录后记录按文件名 + 大小自动接回。

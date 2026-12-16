@@ -14,4 +14,6 @@ data class Shot(
     val sizeBytes: Long,
     /** 相册里的原始文件名（DISPLAY_NAME），备份条目和换位置后重新匹配都靠它。 */
     val name: String = "",
+    /** 本机绝对路径（/storage/emulated/0/...），只用于界面展示。 */
+    val path: String = "",
 )

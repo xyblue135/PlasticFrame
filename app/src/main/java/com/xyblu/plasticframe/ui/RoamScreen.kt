@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -470,6 +471,11 @@ fun ShotVisual(
     modifier: Modifier = Modifier,
     px: Int = 1280,
     liveClip: LiveClip? = null,
+    /** 看大图时的双指缩放：只作用在图片本身，不缩放按钮和文字。 */
+    zoomScale: Float = 1f,
+    zoomOffset: Offset = Offset.Zero,
+    /** 大图页顶部已经显示完整路径时，底部栏不再重复显示。 */
+    showPath: Boolean = true,
 ) {
     val ctx = LocalContext.current
     val palette = P
@@ -515,7 +521,14 @@ fun ShotVisual(
             Image(
                 bitmap = image,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        translationX = zoomOffset.x
+                        translationY = zoomOffset.y
+                    },
                 contentScale = ContentScale.Fit,
             )
         }
@@ -572,6 +585,17 @@ fun ShotVisual(
                     if (shot.isVideo) Fmt.duration(shot.durationMs) else Fmt.bytes(shot.sizeBytes),
                     color = Color(0xFFBBBBBB),
                     fontSize = 11.sp,
+                )
+            }
+            val pathLabel = shot.path.ifBlank { shot.name }
+            if (showPath && pathLabel.isNotEmpty()) {
+                Text(
+                    pathLabel,
+                    color = Color(0xFF9A9A9A),
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }

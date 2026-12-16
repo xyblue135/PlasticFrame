@@ -23,6 +23,52 @@ class AppState(val dataDir: File) {
     val hashCache = HashCache(File(dataDir, "hashes.tsv"))
     val trash = TrashStore(dataDir)
 
+    // ---------- 相似图：扫描结果与勾选放在全局状态里，切去漫游再回来不会清空 ----------
+    /** id → 64 位 dHash；null 表示还没扫过。 */
+    var simHashes by mutableStateOf<Map<Long, Long>?>(null)
+    var simScanned by mutableStateOf(false)
+    var simScanning by mutableStateOf(false)
+    var simDone by mutableIntStateOf(0)
+    var simTotal by mutableIntStateOf(0)
+    var simLimit by mutableIntStateOf(500)
+    var simThreshold by mutableIntStateOf(4)
+    var simSel by mutableStateOf<Set<Long>>(emptySet())
+
+    /** 扫描当前相册的相似图指纹；期间切页也会继续跑（调用方用 App 级 scope 启动）。 */
+    suspend fun scanSimilar() {
+        if (simScanning) return
+        simScanning = true
+        simScanned = false
+        simDone = 0
+        val source = if (simLimit > 0) shots.take(simLimit) else shots
+        simTotal = source.size
+        val out = HashMap<Long, Long>(source.size)
+        var completed = false
+        try {
+            withContext(Dispatchers.Default) {
+                var i = 0
+                for (s in source) {
+                    val cached = hashCache.get(s.id, s.dateMs)
+                    val h = cached ?: Thumbs.hash(s)?.also { hashCache.put(s.id, s.dateMs, it) }
+                    if (h != null) out[s.id] = h
+                    i++
+                    if (i % 16 == 0) withContext(Dispatchers.Main) { simDone = i }
+                }
+                hashCache.prune(shots.map { it.id }.toHashSet())
+                hashCache.save()
+            }
+            completed = true
+        } finally {
+            simScanning = false
+            if (completed) {
+                simDone = simTotal
+                simHashes = out
+                simSel = emptySet()
+                simScanned = true
+            }
+        }
+    }
+
     init {
         // 从没有完成文件的旧记录升级：按浏览先后补一份
         if (!doneFileExisted) {

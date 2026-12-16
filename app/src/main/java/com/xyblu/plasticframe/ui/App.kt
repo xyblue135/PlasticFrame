@@ -282,7 +282,12 @@ private fun AppContent(
                                 onOpenScope = { scopeOpen = true },
                                 onOpenMemories = { memoryOpen = true },
                             )
-                            1 -> SimilarScreen(state, onDelete = { requestDelete(it) })
+                            1 -> SimilarScreen(
+                                state = state,
+                                onDelete = { requestDelete(it) },
+                                // 用 App 级 scope：扫描中切去漫游也会继续跑，回来结果还在
+                                onScan = { scope.launch { state.scanSimilar() } },
+                            )
                             2 -> ReviewScreen(
                                 state = state,
                                 onDelete = { requestDelete(it) },

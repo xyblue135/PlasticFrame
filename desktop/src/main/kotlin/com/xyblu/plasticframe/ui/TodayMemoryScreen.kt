@@ -2,6 +2,8 @@ package com.xyblu.plasticframe.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,14 +24,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xyblu.plasticframe.data.AppState
@@ -157,6 +164,11 @@ fun MemoryViewer(shot: Shot, onClose: () -> Unit) {
     val palette = P
     var playing by remember(shot.id) { mutableStateOf(false) }
     val liveClip = rememberLiveClip(shot)
+    // 双指放大：只看大图页；Scale/Offset 只作用在 ShotVisual 的图片上（按钮和文字不跟着放大）
+    var scale by remember(shot.id) { mutableFloatStateOf(1f) }
+    var offset by remember(shot.id) { mutableStateOf(Offset.Zero) }
+    val photo = !shot.isVideo
+
     Column(Modifier.fillMaxSize().background(palette.bg)) {
         Row(
             Modifier
@@ -172,7 +184,7 @@ fun MemoryViewer(shot: Shot, onClose: () -> Unit) {
             ) {
                 Glyph(GlyphKind.BACK, palette.text, 20.dp)
             }
-            Column(Modifier.padding(start = 2.dp)) {
+            Column(Modifier.padding(start = 2.dp).weight(1f)) {
                 Text(
                     Fmt.day(shot.dateMs),
                     fontSize = 15.sp,
@@ -185,20 +197,88 @@ fun MemoryViewer(shot: Shot, onClose: () -> Unit) {
                     color = palette.sub,
                     modifier = Modifier.padding(top = 1.dp),
                 )
+                val pathLabel = shot.path.ifBlank { shot.name }
+                if (pathLabel.isNotEmpty()) {
+                    Text(
+                        pathLabel,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        color = palette.sub,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            if (photo) {
+                Text(
+                    if (scale > 1.01f) "双击还原" else "双指放大 · 双击还原",
+                    fontSize = 10.sp,
+                    color = palette.sub,
+                    maxLines = 1,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
             }
         }
         Box(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .testTag("memory-viewer")
+                .pointerInput(shot.id, photo) {
+                    if (!photo) return@pointerInput
+                    detectTransformGestures { centroid, pan, zoom, _ ->
+                        if (playing) return@detectTransformGestures
+                        val old = scale
+                        val ns = (old * zoom).coerceIn(1f, 5f)
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val c = centroid - center
+                        var o = c - (c - offset) * (ns / old) + pan
+                        if (ns <= 1.0001f) {
+                            o = Offset.Zero
+                        } else {
+                            val maxX = size.width * (ns - 1f) / 2f
+                            val maxY = size.height * (ns - 1f) / 2f
+                            o = Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
+                        }
+                        scale = ns
+                        offset = o
+                    }
+                }
+                .pointerInput(shot.id, photo) {
+                    if (!photo) return@pointerInput
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (!playing) {
+                                if (scale > 1.01f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                } else {
+                                    scale = 2.5f
+                                    offset = Offset.Zero
+                                }
+                            }
+                        },
+                    )
+                },
         ) {
             ShotVisual(
                 shot = shot,
                 playing = playing,
-                onTogglePlay = { playing = !playing },
+                onTogglePlay = {
+                    playing = !playing
+                    if (playing) {
+                        scale = 1f
+                        offset = Offset.Zero
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
                 liveClip = liveClip,
+                zoomScale = scale,
+                zoomOffset = offset,
+                showPath = false,
             )
         }
     }

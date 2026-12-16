@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,64 +32,47 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xyblu.plasticframe.data.AppState
 import com.xyblu.plasticframe.data.DHashes
 import com.xyblu.plasticframe.data.Shot
-import com.xyblu.plasticframe.data.Thumbs
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private data class Hashed(val shot: Shot, val hash: Long)
 
+/**
+ * 相似图：本地 dHash 找成组的相似照片，手动勾选「删 / 留」。
+ * 扫描结果、范围/阈值、勾选都放在 [AppState] 里，切去漫游再回来不会清空。
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SimilarScreen(state: AppState, onDelete: (List<Shot>) -> Unit) {
+fun SimilarScreen(
+    state: AppState,
+    onDelete: (List<Shot>) -> Unit,
+    onScan: (() -> Unit)? = null,
+) {
     val palette = P
     val scope = rememberCoroutineScope()
+    var showHow by remember { mutableStateOf(false) }
 
-    var limit by remember { mutableStateOf(500) }
-    var threshold by remember { mutableStateOf(4) }
-    var scanning by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf(0) }
-    var total by remember { mutableStateOf(0) }
-    var hashed by remember { mutableStateOf<List<Hashed>>(emptyList()) }
-    var scanned by remember { mutableStateOf(false) }
-    var sel by remember { mutableStateOf(emptySet<Long>()) }
-
-    // 只对还在相册里的条目分组：删掉之后列表里立刻消失
-    val liveIds = remember(state.shots) { state.shots.map { it.id }.toHashSet() }
-    val allGroups = remember(hashed, threshold, liveIds) {
-        DHashes.group(hashed.filter { liveIds.contains(it.shot.id) }, { it.hash }, threshold)
+    val hashes = state.simHashes
+    val shotsNow = state.shots
+    val hashed = remember(hashes, shotsNow) {
+        if (hashes == null) emptyList()
+        else shotsNow.mapNotNull { s -> hashes[s.id]?.let { Hashed(s, it) } }
     }
-    val selected = remember(sel, liveIds) { sel.filter { liveIds.contains(it) }.toSet() }
+    val allGroups = remember(hashed, state.simThreshold) {
+        DHashes.group(hashed, { it.hash }, state.simThreshold)
+    }
+    val liveIds = remember(shotsNow) { shotsNow.map { it.id }.toHashSet() }
+    val selectedIds = remember(state.simSel, liveIds) { state.simSel.filter { liveIds.contains(it) }.toSet() }
 
     fun startScan() {
-        if (scanning) return
-        scope.launch {
-            scanning = true
-            scanned = false
-            val source = if (limit > 0) state.shots.take(limit) else state.shots
-            total = source.size
-            done = 0
-            val out = ArrayList<Hashed>(source.size)
-            withContext(Dispatchers.IO) {
-                for (s in source) {
-                    val cached = state.hashCache.get(s.id, s.dateMs)
-                    val h = cached ?: Thumbs.hash(s)?.also { state.hashCache.put(s.id, s.dateMs, it) }
-                    if (h != null) out += Hashed(s, h)
-                    done++
-                }
-                state.hashCache.prune(state.shots.map { it.id }.toHashSet())
-                state.hashCache.save()
-            }
-            hashed = out
-            // 不预选：删哪张必须由使用者亲手勾
-            sel = emptySet()
-            scanning = false
-            scanned = true
-        }
+        if (state.simScanning) return
+        val run: () -> Unit = { scope.launch { state.scanSimilar() } }
+        if (onScan != null) onScan() else run()
     }
 
     Column(Modifier.fillMaxSize().background(palette.bg)) {
@@ -97,14 +81,20 @@ fun SimilarScreen(state: AppState, onDelete: (List<Shot>) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text("相似图", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
                     Text(
-                        if (scanned) "找到 ${allGroups.size} 组 · 共 ${allGroups.sumOf { it.size }} 张"
-                        else "同一件事拍了好几张，留最好的那张",
+                        when {
+                            state.simScanning -> "正在本地比对 ${state.simDone} / ${state.simTotal}"
+                            state.simScanned -> "找到 ${allGroups.size} 组 · 共 ${allGroups.sumOf { it.size }} 张"
+                            else -> "同一件事拍了好几张，留最好的那张"
+                        },
                         fontSize = 12.sp,
                         color = palette.sub,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                PrimaryButton(if (scanning) "扫描中" else if (scanned) "重新扫描" else "开始扫描", enabled = !scanning) {
+                PrimaryButton(
+                    if (state.simScanning) "扫描中" else if (state.simScanned) "重新扫描" else "开始扫描",
+                    enabled = !state.simScanning,
+                ) {
                     startScan()
                 }
             }
@@ -117,24 +107,89 @@ fun SimilarScreen(state: AppState, onDelete: (List<Shot>) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Chip("最近500张", limit == 500) { limit = 500 }
-            Chip("全部", limit == 0) { limit = 0 }
+            Chip("最近500张", state.simLimit == 500) { state.simLimit = 500 }
+            Chip("全部", state.simLimit == 0) { state.simLimit = 0 }
             Spacer(Modifier.width(4.dp))
-            Chip("严格", threshold == 4) { threshold = 4 }
-            Chip("标准", threshold == 8) { threshold = 8 }
-            Chip("宽松", threshold == 12) { threshold = 12 }
+            Chip("严格", state.simThreshold == 4) { state.simThreshold = 4 }
+            Chip("标准", state.simThreshold == 8) { state.simThreshold = 8 }
+            Chip("宽松", state.simThreshold == 12) { state.simThreshold = 12 }
         }
 
-        if (scanning) {
-            Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 18.dp, top = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { showHow = !showHow }
+                    .padding(vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    "正在本地比对 $done / $total",
+                    "怎么比较的？",
                     fontSize = 11.5.sp,
+                    color = palette.accent,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(if (showHow) "收起" else "展开", fontSize = 10.5.sp, color = palette.sub)
+            }
+            Spacer(Modifier.weight(1f))
+            Text("dHash 感知哈希 · 仅本机比对", fontSize = 10.sp, color = palette.sub)
+        }
+
+        if (showHow) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 18.dp, top = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.surfaceAlt)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    "用什么比的：dHash 感知哈希",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.text,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "每张图缩成 9×8 灰度，比较左右相邻像素的明暗，得到 64 位指纹（64 个 0/1）。" +
+                        "两张图指纹差多少位叫「汉明距离」，距离 ≤ 阈值（严格 4 / 标准 8 / 宽松 12）就归为一组；" +
+                        "几乎纯色的图（截图、白墙、黑屏）没有纹理，直接跳过。",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
                     color = palette.sub,
                 )
                 Spacer(Modifier.height(6.dp))
+                Text("优点", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.ok)
+                Text(
+                    "全本地算，不联网、不上传；只看明暗结构，对缩放、压缩、轻微亮度变化不敏感；指纹有缓存，重复扫描很快。",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = palette.sub,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text("劣势", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = palette.danger)
+                Text(
+                    "只看明暗、不看颜色和内容，认不出「画面不同但意思相近」；镜像、旋转、大幅裁剪或换构图后指纹会变；" +
+                        "阈值放宽可能把无关照片凑成一组，删除前要自己确认。",
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = palette.sub,
+                )
+            }
+        }
+
+        if (state.simScanning) {
+            Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                Spacer(Modifier.height(2.dp))
                 LinearProgressIndicator(
-                    progress = { if (total == 0) 0f else done.toFloat() / total },
+                    progress = { if (state.simTotal == 0) 0f else state.simDone.toFloat() / state.simTotal },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
@@ -152,7 +207,7 @@ fun SimilarScreen(state: AppState, onDelete: (List<Shot>) -> Unit) {
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             when {
-                !scanned && !scanning -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                !state.simScanned && !state.simScanning -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Glyph(GlyphKind.DUP, palette.line, 44.dp, 2.dp)
                         Spacer(Modifier.height(12.dp))
@@ -165,10 +220,13 @@ fun SimilarScreen(state: AppState, onDelete: (List<Shot>) -> Unit) {
                         )
                     }
                 }
-                scanned && allGroups.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                state.simScanned && allGroups.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("没找到成组的相似图", color = palette.sub, fontSize = 13.sp)
                 }
-                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     items(allGroups, key = { g -> g.first().shot.id }) { group ->
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -186,42 +244,67 @@ fun SimilarScreen(state: AppState, onDelete: (List<Shot>) -> Unit) {
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(group, key = { it.shot.id }) { h ->
-                                    val selected = sel.contains(h.shot.id)
-                                    Box(
-                                        Modifier
-                                            .size(96.dp)
-                                            .clickable {
-                                                sel = if (selected) sel - h.shot.id else sel + h.shot.id
-                                            },
-                                    ) {
-                                        ShotThumb(h.shot, Modifier.fillMaxSize(), 240)
+                            // 不用嵌套横向 LazyRow：组内自动换行，竖向只保留外层一个 LazyColumn，滑动不再被横向抢手势
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                group.forEach { h ->
+                                    val id = h.shot.id
+                                    val selected = selectedIds.contains(id)
+                                    Column(Modifier.width(108.dp)) {
                                         Box(
                                             Modifier
-                                                .fillMaxSize()
+                                                .size(108.dp)
                                                 .clip(RoundedCornerShape(8.dp))
-                                                .background(
-                                                    if (selected) palette.danger.copy(alpha = 0.28f)
-                                                    else palette.ok.copy(alpha = 0.14f),
-                                                )
-                                                .border(
-                                                    2.dp,
-                                                    if (selected) palette.danger else palette.ok,
-                                                    RoundedCornerShape(8.dp),
-                                                ),
-                                        )
-                                        Text(
-                                            if (selected) "删" else "留",
-                                            color = Color.White,
-                                            fontSize = 10.sp,
-                                            modifier = Modifier
-                                                .align(Alignment.BottomStart)
-                                                .padding(4.dp)
-                                                .clip(RoundedCornerShape(3.dp))
-                                                .background(if (selected) palette.danger else palette.ok)
-                                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                                        )
+                                                .clickable {
+                                                    state.simSel = if (selected) state.simSel - id else state.simSel + id
+                                                },
+                                        ) {
+                                            ShotThumb(
+                                                shot = h.shot,
+                                                modifier = Modifier.fillMaxSize(),
+                                                px = 240,
+                                                radius = 8.dp,
+                                            )
+                                            Box(
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        if (selected) palette.danger.copy(alpha = 0.28f)
+                                                        else palette.ok.copy(alpha = 0.14f),
+                                                    )
+                                                    .border(
+                                                        2.dp,
+                                                        if (selected) palette.danger else palette.ok,
+                                                        RoundedCornerShape(8.dp),
+                                                    ),
+                                            )
+                                            Text(
+                                                if (selected) "删" else "留",
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomStart)
+                                                    .padding(4.dp)
+                                                    .clip(RoundedCornerShape(3.dp))
+                                                    .background(if (selected) palette.danger else palette.ok)
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                        val label = h.shot.path.ifBlank { h.shot.name }
+                                        if (label.isNotEmpty()) {
+                                            Text(
+                                                text = label,
+                                                color = palette.sub,
+                                                fontSize = 9.sp,
+                                                lineHeight = 11.5.sp,
+                                                maxLines = 3,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(top = 3.dp, start = 1.dp, end = 1.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -231,7 +314,7 @@ fun SimilarScreen(state: AppState, onDelete: (List<Shot>) -> Unit) {
             }
         }
 
-        if (scanned) {
+        if (state.simScanned) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -239,15 +322,15 @@ fun SimilarScreen(state: AppState, onDelete: (List<Shot>) -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "已选 ${selected.size} 张要删",
+                    "已选 ${selectedIds.size} 张要删",
                     color = palette.sub,
                     fontSize = 12.sp,
                     modifier = Modifier.weight(1f),
                 )
-                SecondaryButton("全不选") { sel = emptySet() }
+                SecondaryButton("全不选") { state.simSel = emptySet() }
                 Spacer(Modifier.width(8.dp))
-                PrimaryButton("删除选中", enabled = selected.isNotEmpty()) {
-                    val items = allGroups.flatten().filter { selected.contains(it.shot.id) }.map { it.shot }
+                PrimaryButton("删除选中", enabled = selectedIds.isNotEmpty()) {
+                    val items = allGroups.flatten().filter { selectedIds.contains(it.shot.id) }.map { it.shot }
                     onDelete(items)
                 }
             }
