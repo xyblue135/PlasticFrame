@@ -36,7 +36,7 @@ class LogicTest {
     fun unseenAlwaysComesFirst() {
         val items = (1L..10L).map { Item(it) }
         val seen = setOf(1L, 3L, 5L)
-        val ordered = RoamOrder.order(items, { it.id }, seen, Random(7))
+        val ordered = RoamOrder.order(items, { it.id }, { it.id }, seen, RoamOrder.Mode.RANDOM, Random(7))
         assertEquals(10, ordered.size)
         assertEquals(10, ordered.map { it.id }.toSet().size)
         val firstSeven = ordered.take(7).map { it.id }
@@ -47,15 +47,32 @@ class LogicTest {
 
     @Test
     fun emptyInputStaysEmpty() {
-        assertEquals(0, RoamOrder.order(emptyList<Item>(), { it.id }, emptySet()).size)
+        assertEquals(0, RoamOrder.order(emptyList<Item>(), { it.id }, { it.id }, emptySet()).size)
     }
 
     @Test
     fun allSeenKeepsEverything() {
         val items = (1L..5L).map { Item(it) }
         val seen = items.map { it.id }.toSet()
-        val ordered = RoamOrder.order(items, { it.id }, seen, Random(1))
+        val ordered = RoamOrder.order(items, { it.id }, { it.id }, seen, RoamOrder.Mode.RANDOM, Random(1))
         assertEquals(5, ordered.size)
+    }
+
+    @Test
+    fun defaultOrderIsNewestFirstAndCanSwitch() {
+        val items = listOf(Item(1L), Item(3L), Item(2L)) // id 当时间戳用
+        // 默认倒序：最新在前
+        assertEquals(listOf(3L, 2L, 1L), RoamOrder.order(items, { it.id }, { it.id }, emptySet()).map { it.id })
+        // 正序：最早在前
+        assertEquals(
+            listOf(1L, 2L, 3L),
+            RoamOrder.order(items, { it.id }, { it.id }, emptySet(), RoamOrder.Mode.ASC).map { it.id },
+        )
+        // 随机：元素不丢不重
+        assertEquals(
+            setOf(1L, 2L, 3L),
+            RoamOrder.order(items, { it.id }, { it.id }, emptySet(), RoamOrder.Mode.RANDOM, Random(3)).map { it.id }.toSet(),
+        )
     }
 
     // ---------- 感知哈希 ----------

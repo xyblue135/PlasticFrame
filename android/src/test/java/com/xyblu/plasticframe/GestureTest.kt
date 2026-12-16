@@ -46,9 +46,10 @@ class GestureTest {
     fun swipeLeftAdvances() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots())
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {})
+                RoamScreen(s, onOpenScope = {})
             }
         }
         compose.waitForIdle()
@@ -62,9 +63,10 @@ class GestureTest {
     fun swipeUpAddsToPendingDelete() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots())
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {})
+                RoamScreen(s, onOpenScope = {})
             }
         }
         compose.waitForIdle()
@@ -78,9 +80,10 @@ class GestureTest {
     fun undoAfterSwipeUpRestoresPendingDeleteAndCursor() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots())
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {})
+                RoamScreen(s, onOpenScope = {})
             }
         }
         compose.waitForIdle()
@@ -137,9 +140,10 @@ class GestureTest {
     fun swipeDownKeepsAndAdvances() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots())
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {})
+                RoamScreen(s, onOpenScope = {})
             }
         }
         compose.waitForIdle()
@@ -160,7 +164,6 @@ class GestureTest {
             PlasticFrameTheme("light", 0) {
                 RoamScreen(
                     s,
-                    onLike = {},
                     onOpenScope = {},
                     onOpenMemories = { opened = true },
                 )
@@ -176,38 +179,44 @@ class GestureTest {
     fun scopeChipShowsPrefixAfterChoosing() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots().map { it.copy(bucketName = "qq") })
+        s.privacyShield = false
         s.chooseBucket("qq")
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {})
+                RoamScreen(s, onOpenScope = {})
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("范围:qq").assertExists()
+        compose.onNodeWithTag("scope-button").assertExists()
+        compose.onNodeWithText("已筛：qq").assertExists()
+        assertEquals(setOf("qq"), s.filterAlbums)
     }
 
     @Test
     fun scopeChipShowsPrefixForMonth() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots())
+        s.privacyShield = false
         val m = com.xyblu.plasticframe.data.Fmt.month(s.shots.first().dateMs)
         s.chooseMonth(m)
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {})
+                RoamScreen(s, onOpenScope = {})
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("范围:${com.xyblu.plasticframe.data.Fmt.monthLabel(m)}").assertExists()
+        compose.onNodeWithTag("scope-button").assertExists()
+        compose.onNodeWithText("已筛：$m").assertExists()
     }
 
     @Test
     fun undoButtonHasTextAndWorksAfterSwipe() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots())
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {})
+                RoamScreen(s, onOpenScope = {})
             }
         }
         compose.waitForIdle()
@@ -232,9 +241,10 @@ class GestureTest {
         // 默认档（84dp）下约 70dp 的小上滑不触发；设成「高」（56dp）后同样的滑动触发待删除
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots())
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {})
+                RoamScreen(s, onOpenScope = {})
             }
         }
         compose.waitForIdle()

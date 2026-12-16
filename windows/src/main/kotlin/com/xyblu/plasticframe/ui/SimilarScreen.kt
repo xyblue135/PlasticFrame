@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ private data class Hashed(val shot: Shot, val hash: Long)
 /**
  * 相似图：本地 dHash 找成组的相似照片，手动勾选「删 / 留」。
  * 扫描结果、范围/阈值、勾选都放在 [AppState] 里，切去漫游再回来不会清空。
+ * 每张缩略图右上角有放大预览按钮；每组支持「全选本组」与「全部删除」。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -52,6 +54,7 @@ fun SimilarScreen(
     state: AppState,
     onDelete: (List<Shot>) -> Unit,
     onScan: (() -> Unit)? = null,
+    onPreview: ((Shot) -> Unit)? = null,
 ) {
     val palette = P
     val scope = rememberCoroutineScope()
@@ -229,6 +232,8 @@ fun SimilarScreen(
                 ) {
                     items(allGroups, key = { g -> g.first().shot.id }) { group ->
                         Column {
+                            val groupIds = group.map { it.shot.id }
+                            val allGroupSelected = groupIds.all { selectedIds.contains(it) }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "${group.size} 张相似",
@@ -241,7 +246,25 @@ fun SimilarScreen(
                                     group.first().shot.bucketName,
                                     fontSize = 11.sp,
                                     color = palette.sub,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                SimilarMiniAction(
+                                    text = if (allGroupSelected) "取消本组" else "全选本组",
+                                    modifier = Modifier.testTag("sim-group-select-${group.first().shot.id}"),
+                                ) {
+                                    val ids = groupIds.toSet()
+                                    state.simSel = if (allGroupSelected) state.simSel - ids else state.simSel + ids
+                                }
+                                Spacer(Modifier.width(2.dp))
+                                SimilarMiniAction(
+                                    text = "全部删除",
+                                    color = palette.danger,
+                                    modifier = Modifier.testTag("sim-group-delete-${group.first().shot.id}"),
+                                ) {
+                                    onDelete(group.map { it.shot })
+                                }
                             }
                             Spacer(Modifier.height(6.dp))
                             // 不用嵌套横向 LazyRow：组内自动换行，竖向只保留外层一个 LazyColumn，滑动不再被横向抢手势
@@ -292,6 +315,22 @@ fun SimilarScreen(
                                                     .background(if (selected) palette.danger else palette.ok)
                                                     .padding(horizontal = 4.dp, vertical = 1.dp),
                                             )
+                                            // 单独放大预览按钮：点它只开预览，不会切换勾选
+                                            if (onPreview != null) {
+                                                Box(
+                                                    Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(3.dp)
+                                                        .size(24.dp)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(Color(0xAA000000))
+                                                        .testTag("sim-preview-$id")
+                                                        .clickable { onPreview(h.shot) },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Glyph(GlyphKind.ZOOM, Color.White, 13.dp, 1.7.dp)
+                                                }
+                                            }
                                         }
                                         val label = h.shot.path.ifBlank { h.shot.name }
                                         if (label.isNotEmpty()) {
@@ -326,10 +365,18 @@ fun SimilarScreen(
                     "已选 ${selectedIds.size} 张要删",
                     color = palette.sub,
                     fontSize = 12.sp,
+                    maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
+                SimilarMiniAction(
+                    text = "全选",
+                    modifier = Modifier.testTag("sim-select-all"),
+                ) {
+                    state.simSel = state.simSel + allGroups.flatten().map { it.shot.id }
+                }
+                Spacer(Modifier.width(4.dp))
                 SecondaryButton("全不选") { state.simSel = emptySet() }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 PrimaryButton("删除选中", enabled = selectedIds.isNotEmpty()) {
                     val items = allGroups.flatten().filter { selectedIds.contains(it.shot.id) }.map { it.shot }
                     onDelete(items)
@@ -337,4 +384,25 @@ fun SimilarScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SimilarMiniAction(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color? = null,
+    onClick: () -> Unit,
+) {
+    val palette = P
+    Text(
+        text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        color = color ?: palette.accent,
+        maxLines = 1,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+    )
 }

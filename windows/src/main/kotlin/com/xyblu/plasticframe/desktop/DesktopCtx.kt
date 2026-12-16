@@ -4,7 +4,7 @@ import java.io.File
 
 /** 电脑版的固定目录：配置与记录放在 %APPDATA%/PlasticFrame，备份放 下载/可塑帧。 */
 object DesktopCtx {
-    const val VERSION = "1.1.2"
+    const val VERSION = "1.1.3"
 
     /** 可在测试里改到临时目录。 */
     var dataDir: File = File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "PlasticFrame")

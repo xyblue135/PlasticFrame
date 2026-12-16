@@ -266,7 +266,7 @@ fun RestoreScreen(
                             if (p.sameCert) "与本机相同"
                             else "与本机不同（${m.origin.certSha256.take(16).ifEmpty { "未记录" }}…）——可还原记录，但不能覆盖安装",
                         )
-                        InfoLine("整理记录", "待删除 ${m.state.pendingDelete.size} · 已完成 ${m.state.doneOrder.size} · 已看 ${m.state.seen.size} · 收藏 ${m.state.stats.likedTotal}")
+                        InfoLine("整理记录", "待删除 ${m.state.pendingDelete.size} · 已完成 ${m.state.doneOrder.size} · 已看 ${m.state.seen.size}")
                         InfoLine(
                             "本机匹配",
                             "${p.matched} / ${m.entries.size} 项" +

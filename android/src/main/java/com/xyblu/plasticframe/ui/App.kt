@@ -129,6 +129,7 @@ private fun AppContent(
     var pendingDeleteEntries by remember { mutableStateOf<List<TrashEntry>>(emptyList()) }
     var backingUp by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
+    var previewShot by remember { mutableStateOf<Shot?>(null) }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -150,15 +151,6 @@ private fun AppContent(
             // 用户取消了系统确认框：把刚拷进回收站的副本退掉，不留垃圾
             state.trash.rollback(entries)
             toast = "已取消，什么都没删"
-        }
-    }
-
-    val likeLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartIntentSenderForResult(),
-    ) { res ->
-        if (res.resultCode == Activity.RESULT_OK) {
-            state.recordLiked()
-            toast = "已收藏"
         }
     }
 
@@ -190,13 +182,6 @@ private fun AppContent(
                 toast = "系统拒绝了这次删除请求"
             }
         }
-    }
-
-    fun requestLike(shot: Shot) {
-        runCatching {
-            val pi = MediaStore.createFavoriteRequest(ctx.contentResolver, listOf(shot.uri), true)
-            likeLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-        }.onFailure { toast = "这台设备不支持写入系统收藏" }
     }
 
     LaunchedEffect(granted) {
@@ -278,15 +263,16 @@ private fun AppContent(
                         when (tab) {
                             0 -> RoamScreen(
                                 state = state,
-                                onLike = { requestLike(it) },
                                 onOpenScope = { scopeOpen = true },
                                 onOpenMemories = { memoryOpen = true },
+                                onPreview = { previewShot = it },
                             )
                             1 -> SimilarScreen(
                                 state = state,
                                 onDelete = { requestDelete(it) },
                                 // 用 App 级 scope：扫描中切去漫游也会继续跑，回来结果还在
                                 onScan = { scope.launch { state.scanSimilar() } },
+                                onPreview = { previewShot = it },
                             )
                             2 -> ReviewScreen(
                                 state = state,
@@ -353,6 +339,19 @@ private fun AppContent(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(toast!!, color = palette.bg, fontSize = 12.5.sp)
+            }
+        }
+
+        // 放大预览：从漫游 / 相似页点「预览放大」按钮打开，复用看大图页（双指缩放、拖动、双击还原、显示路径）
+        val previewing = previewShot
+        if (previewing != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(palette.bg)
+                    .navigationBarsPadding(),
+            ) {
+                MemoryViewer(previewing) { previewShot = null }
             }
         }
     }
@@ -425,106 +424,6 @@ private fun BottomNav(tab: Int, onSelect: (Int) -> Unit) {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun ScopeSheet(state: AppState, onDismiss: () -> Unit) {
-    val palette = P
-    val buckets = remember(state.shots) { state.buckets().take(24) }
-    val months = remember(state.shots) { state.months().take(24) }
-
-    Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color(0x66000000))
-                .clickable { onDismiss() },
-        )
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .fillMaxHeight(0.72f)
-                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                .background(palette.surface)
-                .navigationBarsPadding()
-                .padding(bottom = 8.dp),
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("只看一部分", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
-                Spacer(Modifier.weight(1f))
-                PrimaryButton("全部") {
-                    state.chooseBucket(null)
-                    state.chooseMonth(null)
-                    onDismiss()
-                }
-            }
-            Column(
-                Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp),
-            ) {
-                if (state.bucket != null || state.month != null) {
-                    Text(
-                        "当前：${state.bucket ?: Fmt.monthLabel(state.month!!)}",
-                        fontSize = 11.5.sp,
-                        color = palette.accent,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
-                Text("按相册", fontSize = 12.sp, color = palette.sub, modifier = Modifier.padding(vertical = 6.dp))
-                buckets.forEach { (name, count) ->
-                    SheetRow(name, "$count 项", state.bucket == name) {
-                        state.chooseBucket(name)
-                        state.chooseMonth(null)
-                        onDismiss()
-                    }
-                }
-                Text(
-                    "按月份",
-                    fontSize = 12.sp,
-                    color = palette.sub,
-                    modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
-                )
-                months.forEach { (key, count) ->
-                    SheetRow(Fmt.monthLabel(key), "$count 项", state.month == key) {
-                        state.chooseMonth(key)
-                        state.chooseBucket(null)
-                        onDismiss()
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetRow(title: String, trailing: String, selected: Boolean, onClick: () -> Unit) {
-    val palette = P
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) palette.surfaceAlt else Color.Transparent)
-            .clickable { onClick() }
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            fontSize = 13.5.sp,
-            color = if (selected) palette.accent else palette.text,
-            modifier = Modifier.weight(1f),
-        )
-        Text(trailing, fontSize = 11.5.sp, color = palette.sub)
     }
 }
 

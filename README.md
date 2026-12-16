@@ -14,9 +14,9 @@
 
 ### 📥 [点击下载最新 APK (Download Latest APK)](../../releases/latest)
 
-> 当前版本：**v1.1.2**（照片路径一行显示不全时自动缓慢滚动；仓库按平台整理为 `android/` 与 `windows/`；GitHub CI/CD 构建 Android APK 与 Windows 绿色便携包）
+> 当前版本：**v1.1.3**（精简收藏功能；新增启动首张隐私遮挡、漫游三种顺序、复合筛选面板、漫游 / 相似图独立「预览放大」按钮、相似图整组全选与全部删除；仓库按平台整理为 `android/` 与 `windows/`；GitHub CI/CD 构建 Android APK 与 Windows 绿色便携包）
 >
-> Windows 电脑版：GitHub Release 提供免安装绿色便携包 `PlasticFrame-1.1.2-windows-x64.zip`（解压后运行 `PlasticFrame.exe`，无需安装）
+> Windows 电脑版：GitHub Release 提供免安装绿色便携包 `PlasticFrame-1.1.3-windows-x64.zip`（解压后运行 `PlasticFrame.exe`，无需安装）
 
 ---
 
@@ -47,7 +47,7 @@
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/01-roam.jpg" width="230" alt="卡片式漫游整理" /><br/><sub><b>漫游整理</b><br/>按相册 / 月份限定范围，<br/>左右滑、下滑保留，上滑待删除</sub></td>
+    <td align="center"><img src="docs/screenshots/01-roam.jpg" width="230" alt="卡片式漫游整理" /><br/><sub><b>漫游整理</b><br/>类型 / 月份 / 相册复合筛选，<br/>左右滑、下滑保留，上滑待删除</sub></td>
     <td align="center"><img src="docs/screenshots/02-compress.jpg" width="230" alt="压缩腾空间" /><br/><sub><b>压缩腾空间</b><br/>最多选 9 张生成小副本，<br/>原件不覆盖不删除</sub></td>
     <td align="center"><img src="docs/screenshots/03-export.jpg" width="230" alt="导出备份" /><br/><sub><b>导出备份</b><br/>完整备份（含照片）或<br/>只导出整理记录（仅元数据）</sub></td>
   </tr>
@@ -62,11 +62,14 @@
 ## 功能介绍 (Features)
 
 - **卡片式整理**：Tinder 风格的卡片交互，左右滑、下滑 = 保留，上滑 = 待删除，单手即可操作
-- **范围筛选**：按全部 / 照片 / 视频，再按相册或月份限定这一轮要整理的范围
+- **隐私遮挡**：每次打开应用，漫游页第一张先显示遮挡提示（不渲染照片），轻点一下解除，避免误把隐私照片展示给旁边的人
+- **复合筛选面板**：点「可塑帧」标题旁的「范围」按钮，可同时勾选 图片 / 视频（默认全选）、月份（全部月份，可逐月勾选或用起止月份选一段 / 全选 / 全不选）、相册（全部相册，逐相册勾选），面板底部实时显示符合条件的张数，支持重置
+- **漫游顺序**：默认按拍摄时间倒序（最新在前），可随时切换 倒序 / 随机 / 正序，已看过的在随机模式下排在后面
 - **待办清单**：只有「待删除」和「已完成」两个列表，最近操作的排最前；已完成还能改回待删除
 - **安全回收站**：删除前先把原文件完整复制进应用内回收站并校验大小，系统删除后仍可恢复到原目录、原文件名、原拍摄时间
-- **相似图分组**：本地 dHash 感知哈希（9×8 灰度 → 64 位指纹，按汉明距离分组）把连拍和相似照片放在一起，批量决定去留；页面内有「怎么比较的？」说明技术与优缺点，切去漫游再回来结果和勾选都保留
+- **相似图分组**：本地 dHash 感知哈希（9×8 灰度 → 64 位指纹，按汉明距离分组）把连拍和相似照片放在一起，批量决定去留；每组可一键「全选本组 / 取消本组」或「全部删除」整组，底部支持全选 / 全不选；页面内有「怎么比较的？」说明技术与优缺点，切去漫游再回来结果和勾选都保留
 - **看大图**：双指捏合放大（以指间为中心，最大 5 倍）、放大后拖动查看、双击在 1x / 2.5x 间切换，只缩放图片不动按钮文字
+- **预览放大按钮**：漫游卡片右上角和相似图每张缩略图右上角都有独立的「预览放大」按钮，点开进入同一套可缩放 / 拖动 / 双击还原的大图预览页（相似图里只预览，不改变勾选）
 - **照片位置**：漫游卡片底部、看大图页顶部、相似图每张缩略图下方都显示本机路径（如 `/storage/emulated/0/Pictures/...`）；一行放不下时会自动缓慢循环滚动，完整路径都能看到
 - **图片压缩**：可选最长边 2560 / 1920 / 1280，压缩副本另存，不覆盖原图
 - **备份导出与还原**：把全部或已完成的照片原样打包成 zip，包内附带 `MANIFEST.json` 元数据；重装或换签名后可从备份还原整理记录
@@ -104,8 +107,8 @@ PlasticFrame/
 ## 开发与发布 (Development)
 
 - **技术栈**：Android 端 Kotlin + Jetpack Compose（最低支持 Android 11 / API 30）；Windows 电脑端 Kotlin + Compose Multiplatform（JDK 17），与手机端同一套 UI 与备份格式（zip 互通）。
-- **本地构建（Android）**：`./gradlew :android:testDebugUnitTest` 跑 71 个单元测试（含导航回归），`./gradlew :android:assembleRelease` 打 release 包（输出在 `android/build/outputs/apk/release/`）。
-- **本地构建（Windows 电脑版）**：`./gradlew :windows:run` 直接运行；`./gradlew :windows:test` 跑桌面端测试（扫描/换目录沿用编号、仅元数据导出与还原、UI 冒烟）；`./gradlew :windows:createDistributable` 生成免安装绿色程序目录（`windows/build/compose/binaries/main/app/PlasticFrame/PlasticFrame.exe`），打包成 zip 即绿色版；Windows 端只发布绿色版，不再构建 exe / msi 安装包。
+- **本地构建（Android）**：`./gradlew :android:testDebugUnitTest` 跑 78 个单元测试（含导航回归、隐私遮挡 / 顺序 / 复合筛选 / 预览与相似图整组操作），`./gradlew :android:assembleRelease` 打 release 包（输出在 `android/build/outputs/apk/release/`）。
+- **本地构建（Windows 电脑版）**：`./gradlew :windows:run` 直接运行；`./gradlew :windows:test` 跑 8 个桌面端测试（扫描/换目录沿用编号、仅元数据导出与还原、UI 冒烟）；`./gradlew :windows:createDistributable` 生成免安装绿色程序目录（`windows/build/compose/binaries/main/app/PlasticFrame/PlasticFrame.exe`），打包成 zip 即绿色版；Windows 端只发布绿色版，不再构建 exe / msi 安装包。
   - 电脑版数据目录：`%APPDATA%\PlasticFrame`（整理记录、`media_index.tsv` 索引）；备份文件默认存到 `下载/可塑帧`，压缩副本存到 `图片/可塑帧`。
   - 电脑版首次启动会让你选一个照片文件夹（默认推荐系统「图片」），之后可在「我的 → 照片文件夹」里换目录；换目录后记录按文件名 + 大小自动接回。
 - **CI/CD**：`.github/workflows/ci.yml` —— 推送 `main` 自动跑 Android 与 Windows 两端单元测试；推送 `v*` 标签时自动构建 Android release APK（用仓库 Secrets 里的 release key 签名）与 Windows 绿色便携 zip，并一起挂到 GitHub Release。

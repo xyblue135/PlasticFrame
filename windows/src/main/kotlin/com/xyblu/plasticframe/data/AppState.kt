@@ -84,14 +84,27 @@ class AppState(val dataDir: File) {
     var loading by mutableStateOf(true)
         private set
 
-    var kind by mutableStateOf(MediaKind.ALL)
+    // ---------- 漫游范围（类型 + 月份 + 相册 可叠加筛选）与顺序 ----------
+    var showImages by mutableStateOf(true)
         private set
 
-    var bucket by mutableStateOf<String?>(null)
+    var showVideos by mutableStateOf(true)
         private set
 
-    var month by mutableStateOf<String?>(null)
+    /** null = 全部月份；emptySet = 一个都没勾（没有照片）；否则只显示这些 yyyy-MM。 */
+    var filterMonths by mutableStateOf<Set<String>?>(null)
         private set
+
+    /** null = 全部相册；否则只显示这些相册。 */
+    var filterAlbums by mutableStateOf<Set<String>?>(null)
+        private set
+
+    /** 漫游顺序：默认按拍摄时间倒序（最新在前），可切随机 / 正序。 */
+    var orderMode by mutableStateOf(RoamOrder.Mode.DESC)
+        private set
+
+    /** 每次启动应用后第一张先遮挡，防止误把隐私照片展示给别人；点一下解除，进程内一直有效。 */
+    var privacyShield by mutableStateOf(true)
 
     var queue by mutableStateOf<List<Shot>>(emptyList())
         private set
@@ -126,39 +139,66 @@ class AppState(val dataDir: File) {
         loading = false
     }
 
-    fun chooseKind(k: MediaKind) {
-        if (kind == k) return
-        kind = k
+    fun chooseOrder(mode: RoamOrder.Mode) {
+        if (orderMode == mode) return
+        orderMode = mode
         rebuild()
     }
 
-    fun chooseBucket(b: String?) {
-        if (bucket == b) return
-        bucket = b
+    fun applyFilter(images: Boolean, videos: Boolean, months: Set<String>?, albums: Set<String>?) {
+        showImages = images
+        showVideos = videos
+        filterMonths = months
+        filterAlbums = albums
         rebuild()
     }
 
-    fun chooseMonth(m: String?) {
-        if (month == m) return
-        month = m
-        rebuild()
+    fun clearFilter() = applyFilter(true, true, null, null)
+
+    /** 是否有任何筛选条件生效（默认全选不算）。 */
+    fun filterActive(): Boolean =
+        !showImages || !showVideos || filterMonths != null || filterAlbums != null
+
+    /** 单张照片是否同时满足类型 / 月份 / 相册条件。 */
+    fun matches(s: Shot, images: Boolean, videos: Boolean, months: Set<String>?, albums: Set<String>?): Boolean =
+        (if (s.isVideo) videos else images) &&
+            (months == null || Fmt.month(s.dateMs) in months) &&
+            (albums == null || s.bucketName in albums)
+
+    /** 按给定草稿条件算符合张数（排除已标待删除的），给筛选面板实时显示用。 */
+    fun matchingCount(images: Boolean, videos: Boolean, months: Set<String>?, albums: Set<String>?): Int {
+        val del = pendingDelete.all().toHashSet()
+        return shots.count { it.id !in del && matches(it, images, videos, months, albums) }
     }
+
+    /** 兼容旧入口：按单类型设置（全部 / 仅图片 / 仅视频）。 */
+    fun chooseKind(k: MediaKind) = when (k) {
+        MediaKind.ALL -> applyFilter(true, true, filterMonths, filterAlbums)
+        MediaKind.IMAGE -> applyFilter(true, false, filterMonths, filterAlbums)
+        MediaKind.VIDEO -> applyFilter(false, true, filterMonths, filterAlbums)
+    }
+
+    /** 兼容旧入口：单相册筛选。 */
+    fun chooseBucket(b: String?) = applyFilter(showImages, showVideos, filterMonths, b?.let { setOf(it) })
+
+    /** 兼容旧入口：单月份筛选。 */
+    fun chooseMonth(m: String?) = applyFilter(showImages, showVideos, m?.let { setOf(it) }, filterAlbums)
 
     fun filtered(): List<Shot> {
         val del = pendingDelete.all().toHashSet()
-        return shots.filter { s ->
-            when (kind) {
-                MediaKind.ALL -> true
-                MediaKind.IMAGE -> !s.isVideo
-                MediaKind.VIDEO -> s.isVideo
-            } && (bucket == null || s.bucketName == bucket) &&
-                (month == null || Fmt.month(s.dateMs) == month) &&
-                !del.contains(s.id)
+        return shots.filter {
+            it.id !in del && matches(it, showImages, showVideos, filterMonths, filterAlbums)
         }
     }
 
     fun rebuild() {
-        queue = RoamOrder.order(filtered(), { it.id }, seen.all().toHashSet())
+        queue = RoamOrder.order(
+            items = filtered(),
+            idOf = { it.id },
+            dateOf = { it.dateMs },
+            seen = seen.all().toHashSet(),
+            mode = orderMode,
+        )
         cursor = 0
         history.clear()
     }
@@ -256,11 +296,6 @@ class AppState(val dataDir: File) {
     fun recordCompressed(count: Int, saved: Long) {
         store.compressedTotal = store.compressedTotal + count
         store.compressedSaved = store.compressedSaved + saved
-        store.bumpStats()
-    }
-
-    fun recordLiked() {
-        store.likedTotal = store.likedTotal + 1
         store.bumpStats()
     }
 

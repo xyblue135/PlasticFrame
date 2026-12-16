@@ -15,7 +15,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-enum class GlyphKind { CARDS, CHECK, DUP, USER, PLAY, CLOSE, BACK, TRASH, UNDO }
+enum class GlyphKind { CARDS, CHECK, DUP, USER, PLAY, CLOSE, BACK, TRASH, UNDO, ZOOM, SHIELD }
 
 /** 自己画的图标，省掉一个图标库依赖。 */
 @Composable
@@ -117,6 +117,26 @@ fun Glyph(kind: GlyphKind, tint: Color, size: Dp = 22.dp, stroke: Dp = 1.9.dp) {
                     lineTo(s * 0.18f, s * 0.20f)
                 }
                 drawPath(a, tint, style = st)
+            }
+            GlyphKind.ZOOM -> {
+                drawCircle(tint, radius = s * 0.26f, center = Offset(s * 0.42f, s * 0.42f), style = st)
+                drawLine(tint, Offset(s * 0.61f, s * 0.61f), Offset(s * 0.86f, s * 0.86f), w, StrokeCap.Round)
+                drawLine(tint, Offset(s * 0.30f, s * 0.42f), Offset(s * 0.54f, s * 0.42f), w, StrokeCap.Round)
+                drawLine(tint, Offset(s * 0.42f, s * 0.30f), Offset(s * 0.42f, s * 0.54f), w, StrokeCap.Round)
+            }
+            GlyphKind.SHIELD -> {
+                val p = Path().apply {
+                    moveTo(s * 0.50f, s * 0.08f)
+                    lineTo(s * 0.84f, s * 0.22f)
+                    lineTo(s * 0.84f, s * 0.50f)
+                    cubicTo(s * 0.84f, s * 0.70f, s * 0.68f, s * 0.86f, s * 0.50f, s * 0.94f)
+                    cubicTo(s * 0.32f, s * 0.86f, s * 0.16f, s * 0.70f, s * 0.16f, s * 0.50f)
+                    lineTo(s * 0.16f, s * 0.22f)
+                    close()
+                }
+                drawPath(p, tint, style = st)
+                drawLine(tint, Offset(s * 0.34f, s * 0.34f), Offset(s * 0.66f, s * 0.66f), w, StrokeCap.Round)
+                drawLine(tint, Offset(s * 0.66f, s * 0.34f), Offset(s * 0.34f, s * 0.66f), w, StrokeCap.Round)
             }
         }
     }

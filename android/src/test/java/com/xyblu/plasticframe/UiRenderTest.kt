@@ -69,9 +69,10 @@ class UiRenderTest {
     @Test
     fun roamLight() {
         val s = state()
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {}, onOpenMemories = {})
+                RoamScreen(s, onOpenScope = {}, onOpenMemories = {})
             }
         }
         compose.waitForIdle()
@@ -81,9 +82,10 @@ class UiRenderTest {
     @Test
     fun roamDark() {
         val s = state()
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("dark", 2) {
-                RoamScreen(s, onLike = {}, onOpenScope = {}, onOpenMemories = {})
+                RoamScreen(s, onOpenScope = {}, onOpenMemories = {})
             }
         }
         compose.waitForIdle()
@@ -296,14 +298,16 @@ class UiRenderTest {
     fun narrowScreenWithScope() {
         val s = AppState(compose.activity)
         s.seedShotsForTest(shots().map { it.copy(bucketName = "qq") })
+        s.privacyShield = false
         s.chooseBucket("qq")
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {}, onOpenMemories = {})
+                RoamScreen(s, onOpenScope = {}, onOpenMemories = {})
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("范围:qq").assertExists()
+        compose.onNodeWithTag("scope-button").assertExists()
+        compose.onNodeWithText("已筛：qq").assertExists()
         shoot("14-窄屏-范围")
     }
 
@@ -311,9 +315,10 @@ class UiRenderTest {
     @Config(qualifiers = "w320dp-h480dp-mdpi")
     fun narrowScreen() {
         val s = state()
+        s.privacyShield = false
         compose.setContent {
             PlasticFrameTheme("light", 0) {
-                RoamScreen(s, onLike = {}, onOpenScope = {}, onOpenMemories = {})
+                RoamScreen(s, onOpenScope = {}, onOpenMemories = {})
             }
         }
         compose.waitForIdle()

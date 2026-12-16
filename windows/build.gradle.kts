@@ -24,7 +24,7 @@ compose.desktop {
         mainClass = "com.xyblu.plasticframe.desktop.MainKt"
         nativeDistributions {
             packageName = "PlasticFrame"
-            packageVersion = "1.1.2"
+            packageVersion = "1.1.3"
             description = "PlasticFrame Desktop - local photo organizer"
             vendor = "xyblue135"
             copyright = "Copyright xyblue135"

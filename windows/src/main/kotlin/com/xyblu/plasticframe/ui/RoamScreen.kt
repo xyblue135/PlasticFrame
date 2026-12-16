@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -54,9 +55,9 @@ import androidx.compose.ui.unit.sp
 import com.xyblu.plasticframe.data.AppState
 import com.xyblu.plasticframe.data.Fmt
 import com.xyblu.plasticframe.data.LiveClip
+import com.xyblu.plasticframe.data.RoamOrder
 import com.xyblu.plasticframe.desktop.DesktopPlay
 import com.xyblu.plasticframe.data.LivePhoto
-import com.xyblu.plasticframe.data.MediaKind
 import com.xyblu.plasticframe.data.Shot
 import com.xyblu.plasticframe.data.Thumbs
 import kotlinx.coroutines.Dispatchers
@@ -74,9 +75,9 @@ private const val PREFETCH_AHEAD = 2
 @Composable
 fun RoamScreen(
     state: AppState,
-    onLike: (Shot) -> Unit,
     onOpenScope: (() -> Unit)?,
     onOpenMemories: (() -> Unit)? = null,
+    onPreview: ((Shot) -> Unit)? = null,
 ) {
     val palette = P
     var hint by remember { mutableStateOf<String?>(null) }
@@ -90,7 +91,13 @@ fun RoamScreen(
     }
 
     val seenStamp = state.seen.stamp
-    val seenLive = remember(seenStamp, state.shots) { state.seenLiveCount() }
+    val delStamp = state.pendingDelete.stamp
+    val seenLive = remember(
+        seenStamp, delStamp, state.shots,
+        state.showImages, state.showVideos, state.filterMonths, state.filterAlbums,
+    ) {
+        state.filtered().count { state.seen.contains(it.id) }
+    }
 
     // 预加载：接下来两张的 1280px 预览图 + 实况检测。不随滑动取消，滑走后照样能落进缓存。
     LaunchedEffect(state.cursor, state.queue) {
@@ -113,12 +120,37 @@ fun RoamScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        "可塑帧",
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = palette.text,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "可塑帧",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.text,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        val filterOn = state.filterActive()
+                        Row(
+                            Modifier
+                                .testTag("scope-button")
+                                .clip(RoundedCornerShape(50))
+                                .background(if (filterOn) palette.accent else palette.surface)
+                                .border(
+                                    1.dp,
+                                    if (filterOn) palette.accent else palette.line,
+                                    RoundedCornerShape(50),
+                                )
+                                .clickable { onOpenScope?.invoke() }
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "范围",
+                                fontSize = 11.5.sp,
+                                color = if (filterOn) palette.accentOn else palette.sub,
+                                fontWeight = if (filterOn) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
+                    }
                     Text(
                         "已看 $seenLive / ${state.total}",
                         fontSize = 12.sp,
@@ -178,18 +210,19 @@ fun RoamScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Chip("全部", state.kind == MediaKind.ALL) { state.chooseKind(MediaKind.ALL) }
-                Chip("照片", state.kind == MediaKind.IMAGE) { state.chooseKind(MediaKind.IMAGE) }
-                Chip("视频", state.kind == MediaKind.VIDEO) { state.chooseKind(MediaKind.VIDEO) }
-                Spacer(Modifier.weight(1f))
-                val scopeLabel = when {
-                    state.bucket != null -> "范围:${state.bucket}"
-                    state.month != null -> "范围:${Fmt.monthLabel(state.month!!)}"
-                    else -> "范围"
+                RoamOrder.Mode.values().forEach { mode ->
+                    Chip(mode.label, state.orderMode == mode) { state.chooseOrder(mode) }
                 }
-                Chip(scopeLabel, state.bucket != null || state.month != null) {
-                    onOpenScope?.invoke()
-                }
+            }
+            if (state.filterActive()) {
+                Text(
+                    "已筛：" + scopeSummary(state),
+                    fontSize = 10.5.sp,
+                    color = palette.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 5.dp),
+                )
             }
 
             Box(
@@ -200,7 +233,14 @@ fun RoamScreen(
             ) {
                 val cur = state.current
                 if (cur == null) {
-                    EmptyRoam(state.shots.isEmpty()) { state.rebuild() }
+                    EmptyRoam(
+                        albumEmpty = state.shots.isEmpty(),
+                        filterActive = state.filterActive(),
+                        onRestart = { state.rebuild() },
+                        onOpenScope = onOpenScope,
+                    )
+                } else if (state.privacyShield) {
+                    PrivacyShield { state.privacyShield = false }
                 } else {
                     val peek = state.peek
                     if (peek != null) {
@@ -232,8 +272,15 @@ fun RoamScreen(
                                     else -> state.advance()
                                 }
                             },
-                            onDoubleTap = { onLike(cur) },
+                            onDoubleTap = { onPreview?.invoke(cur) },
                         )
+                    }
+                    if (onPreview != null) {
+                        PreviewButton(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 10.dp),
+                        ) { onPreview(cur) }
                     }
                 }
             }
@@ -246,7 +293,7 @@ fun RoamScreen(
             ) {
                 HintItem(GlyphKind.TRASH, "上滑 待删除", palette.sub)
                 HintItem(GlyphKind.CARDS, "左右滑 保留", palette.sub)
-                HintItem(GlyphKind.CHECK, "双击 收藏", palette.sub)
+                HintItem(GlyphKind.ZOOM, "双击 预览", palette.sub)
             }
         }
 
@@ -265,6 +312,32 @@ fun RoamScreen(
     }
 }
 
+fun scopeSummary(state: AppState): String {
+    val parts = ArrayList<String>(3)
+    if (!state.showImages || !state.showVideos) {
+        parts += when {
+            state.showImages -> "仅图片"
+            state.showVideos -> "仅视频"
+            else -> "未选类型"
+        }
+    }
+    state.filterMonths?.let { m ->
+        parts += when {
+            m.isEmpty() -> "未选月份"
+            m.size == 1 -> m.first()
+            else -> "${m.size} 个月"
+        }
+    }
+    state.filterAlbums?.let { a ->
+        parts += when {
+            a.isEmpty() -> "未选相册"
+            a.size == 1 -> a.first()
+            else -> "${a.size} 个相册"
+        }
+    }
+    return parts.joinToString(" · ")
+}
+
 @Composable
 private fun HintItem(kind: GlyphKind, text: String, tint: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -275,27 +348,118 @@ private fun HintItem(kind: GlyphKind, text: String, tint: Color) {
 }
 
 @Composable
-private fun EmptyRoam(albumEmpty: Boolean, onRestart: () -> Unit) {
+private fun PrivacyShield(onDismiss: () -> Unit) {
+    val palette = P
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.line, RoundedCornerShape(16.dp))
+            .testTag("privacy-shield")
+            .clickable { onDismiss() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 26.dp),
+        ) {
+            Glyph(GlyphKind.SHIELD, palette.accent, 52.dp, 2.dp)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "已遮挡第一张",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.text,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "防止打开应用时，不小心把隐私照片展示给旁边的人。\n确认周围安全后，点一下这里再查看。",
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+                color = palette.sub,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(18.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(palette.accent)
+                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    "点击解除遮挡",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.accentOn,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "每次重新打开应用都会先遮挡",
+                fontSize = 10.5.sp,
+                color = palette.sub,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier
+            .testTag("roam-preview")
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xA6000000))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(GlyphKind.ZOOM, Color.White, 14.dp, 1.8.dp)
+        Spacer(Modifier.width(4.dp))
+        Text("预览放大", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun EmptyRoam(
+    albumEmpty: Boolean,
+    filterActive: Boolean,
+    onRestart: () -> Unit,
+    onOpenScope: (() -> Unit)?,
+) {
     val palette = P
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Glyph(GlyphKind.CARDS, palette.line, 46.dp, 2.dp)
             Spacer(Modifier.height(14.dp))
             Text(
-                if (albumEmpty) "相册里还没读到照片" else "这个范围都看完了",
+                when {
+                    albumEmpty -> "相册里还没读到照片"
+                    filterActive -> "这个范围里没有照片"
+                    else -> "这个范围都看完了"
+                },
                 color = palette.text,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                if (albumEmpty) "确认已授权访问照片和视频" else "换一个范围，或者重新随机一轮",
+                when {
+                    albumEmpty -> "确认照片文件夹里有没有图片或视频"
+                    filterActive -> "调整一下类型 / 月份 / 相册筛选"
+                    else -> "换一个范围，或者重新开始一轮"
+                },
                 color = palette.sub,
                 fontSize = 12.sp,
             )
             if (!albumEmpty) {
                 Spacer(Modifier.height(16.dp))
-                PrimaryButton("重新随机") { onRestart() }
+                if (filterActive && onOpenScope != null) {
+                    PrimaryButton("调整范围") { onOpenScope() }
+                } else {
+                    PrimaryButton("重新开始") { onRestart() }
+                }
             }
         }
     }
