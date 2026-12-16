@@ -95,8 +95,12 @@ fun RoamScreen(
         }
     }
 
+    // 计数只算当前范围内（按相册 / 月份 / 类型筛选后）的照片，避免筛了相册后显示「已看 270 / 80」
     val seenStamp = state.seen.stamp
-    val seenLive = remember(seenStamp, state.shots) { state.seenLiveCount() }
+    val delStamp = state.pendingDelete.stamp
+    val seenLive = remember(seenStamp, delStamp, state.shots, state.kind, state.bucket, state.month) {
+        state.filtered().count { state.seen.contains(it.id) }
+    }
 
     // 预加载：接下来两张的 1280px 预览图 + 实况检测。不随滑动取消，滑走后照样能落进缓存。
     LaunchedEffect(state.cursor, state.queue) {

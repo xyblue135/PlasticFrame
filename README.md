@@ -41,6 +41,24 @@
 
 ---
 
+## 截图 (Screenshots)
+
+> 截图里的照片是程序生成的示例插画，不来自真实相册。
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-roam.jpg" width="230" alt="卡片式漫游整理" /><br/><sub><b>漫游整理</b><br/>按相册 / 月份限定范围，<br/>左右滑、下滑保留，上滑待删除</sub></td>
+    <td align="center"><img src="docs/screenshots/02-compress.jpg" width="230" alt="压缩腾空间" /><br/><sub><b>压缩腾空间</b><br/>最多选 9 张生成小副本，<br/>原件不覆盖不删除</sub></td>
+    <td align="center"><img src="docs/screenshots/03-export.jpg" width="230" alt="导出备份" /><br/><sub><b>导出备份</b><br/>完整备份（含照片）或<br/>只导出整理记录（仅元数据）</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/04-restore.jpg" width="230" alt="从备份还原" /><br/><sub><b>从备份还原</b><br/>先预览匹配数量与记录，<br/>再选合并或替换</sub></td>
+    <td align="center"><img src="docs/screenshots/05-me.jpg" width="230" alt="我的" /><br/><sub><b>我的</b><br/>整理统计、回收站与<br/>外观 / 手势灵敏度设置</sub></td>
+  </tr>
+</table>
+
+---
+
 ## 功能介绍 (Features)
 
 - **卡片式整理**：Tinder 风格的卡片交互，左右滑、下滑 = 保留，上滑 = 待删除，单手即可操作
