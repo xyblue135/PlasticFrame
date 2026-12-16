@@ -27,7 +27,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "PlasticFrame"
-            packageVersion = "1.1.1"
+            packageVersion = "1.1.2"
             description = "PlasticFrame Desktop - local photo organizer"
             vendor = "xyblue135"
             copyright = "Copyright xyblue135"

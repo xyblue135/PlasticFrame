@@ -199,14 +199,12 @@ fun MemoryViewer(shot: Shot, onClose: () -> Unit) {
                 )
                 val pathLabel = shot.path.ifBlank { shot.name }
                 if (pathLabel.isNotEmpty()) {
-                    Text(
-                        pathLabel,
+                    MarqueeText(
+                        text = pathLabel,
+                        color = palette.sub,
                         fontSize = 10.sp,
                         lineHeight = 13.sp,
-                        color = palette.sub,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                     )
                 }
             }

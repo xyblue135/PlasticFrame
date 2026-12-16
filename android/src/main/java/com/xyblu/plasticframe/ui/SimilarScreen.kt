@@ -295,14 +295,15 @@ fun SimilarScreen(
                                         }
                                         val label = h.shot.path.ifBlank { h.shot.name }
                                         if (label.isNotEmpty()) {
-                                            Text(
+                                            MarqueeText(
                                                 text = label,
                                                 color = palette.sub,
                                                 fontSize = 9.sp,
                                                 lineHeight = 11.5.sp,
-                                                maxLines = 3,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.padding(top = 3.dp, start = 1.dp, end = 1.dp),
+                                                speedDpPerSec = 18f,
+                                                gap = 18.dp,
+                                                startPauseMs = 1200L,
+                                                modifier = Modifier.fillMaxWidth().padding(top = 3.dp, start = 1.dp, end = 1.dp),
                                             )
                                         }
                                     }

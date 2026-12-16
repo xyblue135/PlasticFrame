@@ -555,13 +555,11 @@ fun ShotVisual(
             }
             val pathLabel = shot.path.ifBlank { shot.name }
             if (showPath && pathLabel.isNotEmpty()) {
-                Text(
-                    pathLabel,
+                MarqueeText(
+                    text = pathLabel,
                     color = Color(0xFF9A9A9A),
                     fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 )
             }
         }

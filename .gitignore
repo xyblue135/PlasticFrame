@@ -33,7 +33,5 @@ desktop.ini
 *.log
 *.tmp
 
-# 本地便携包
-PlasticFrame-*-windows-x64.zip
-PlasticFrame-*.exe
-PlasticFrame-*.msi
+# 本地打包产物（放 dist/android 与 dist/windows，正式发布见 GitHub Releases）
+dist/

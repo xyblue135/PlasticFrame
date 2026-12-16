@@ -1,0 +1,204 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ "v*" ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android-test:
+    name: Android 单元测试 (:android:testDebugUnitTest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run Android unit tests
+        run: ./gradlew :android:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Upload test reports (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-reports
+          path: android/build/reports/tests/testDebugUnitTest
+
+  windows-test:
+    name: Windows 单元测试 (:windows:test)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Run Windows tests
+        run: .\gradlew.bat :windows:test --no-daemon --stacktrace
+
+      - name: Upload test reports (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-reports
+          path: windows/build/reports/tests/test
+
+  android-release:
+    name: 构建 Release APK
+    needs: android-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p keys
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keys/plasticframe-release.keystore
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build release APK
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew :android:assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare artifact
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist/android
+          cp android/build/outputs/apk/release/android-release.apk "dist/android/PlasticFrame-${VERSION}.apk"
+          ls -lh dist/android/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/android/PlasticFrame-*.apk
+
+  windows-release:
+    name: 构建 Windows 安装包与便携包
+    needs: windows-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Pre-cache WiX Toolset 3.11 (for jpackage msi/exe)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:USERPROFILE ".gradle\compose-jb"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $zip = Join-Path $dir "wix311.zip"
+          if (!(Test-Path $zip)) {
+            $urls = @(
+              "https://github.com/wixtoolset/wix3/releases/download/wix3112rtm/wix311-binaries.zip",
+              "https://ghfast.top/https://github.com/wixtoolset/wix3/releases/download/wix3112rtm/wix311-binaries.zip"
+            )
+            foreach ($u in $urls) {
+              try {
+                Invoke-WebRequest -Uri $u -OutFile $zip -UseBasicParsing
+                if ((Get-Item $zip).Length -gt 1000000) { break }
+              } catch {
+                Write-Host "download failed from $u : $_"
+              }
+            }
+          }
+          Get-Item $zip | Select-Object FullName, Length
+
+      - name: Build Windows installers and portable package
+        run: .\gradlew.bat :windows:packageMsi :windows:packageExe :windows:createDistributable --no-daemon --stacktrace
+
+      - name: Prepare artifacts
+        shell: pwsh
+        run: |
+          $v = "$env:GITHUB_REF_NAME" -replace '^v', ''
+          New-Item -ItemType Directory -Force dist\windows | Out-Null
+          Copy-Item "windows\build\compose\binaries\main\msi\PlasticFrame-$v.msi" "dist\windows\"
+          Copy-Item "windows\build\compose\binaries\main\exe\PlasticFrame-$v.exe" "dist\windows\"
+          Compress-Archive -Path "windows\build\compose\binaries\main\app\PlasticFrame" -DestinationPath "dist\windows\PlasticFrame-$v-windows-x64.zip" -Force
+          Get-ChildItem dist\windows | Select-Object Name, Length
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: dist/windows/*
+
+  release:
+    name: 发布 GitHub Release
+    needs: [ android-release, windows-release ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: dist
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-packages
+          path: dist
+
+      - name: List release files
+        run: ls -lh dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "可塑帧 ${{ github.ref_name }} · PlasticFrame"
+          generate_release_notes: true
+          files: |
+            dist/PlasticFrame-*.apk
+            dist/PlasticFrame-*.exe
+            dist/PlasticFrame-*.msi
+            dist/PlasticFrame-*-windows-x64.zip
